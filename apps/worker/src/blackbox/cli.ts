@@ -6,6 +6,7 @@ import path from 'node:path';
 import { runBlackboxAssessment } from './assessment.js';
 import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import { createOpenAiCompatibleTriage } from './ai-triage.js';
+import { createArtexCoverageTask } from './artex-client.js';
 
 interface CliOptions {
   readonly url: string;
@@ -19,6 +20,9 @@ interface CliOptions {
   readonly aiTriage: boolean;
   readonly discoverSitemaps: boolean;
   readonly headersFile?: string;
+  readonly artexSubmit: boolean;
+  readonly artexConfirmDomainEgress: boolean;
+  readonly artexTimeoutSeconds: number;
 }
 
 function printHelp(): void {
@@ -42,6 +46,9 @@ Options:
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
   --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
+  --artex-submit               Submit results to ARTEX for active coverage-mode testing
+  --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
+  --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
@@ -76,11 +83,13 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let probeOptions = false;
   let aiTriage = false;
   let discoverSitemaps = false;
+  let artexSubmit = false;
+  let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-response-bytes', '--headers-file',
+    '--timeout-ms', '--max-response-bytes', '--headers-file', '--artex-timeout-seconds',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps']);
+  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -93,9 +102,15 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       } else if (flag === '--ai-triage') {
         if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
         aiTriage = true;
-      } else {
+      } else if (flag === '--discover-sitemaps') {
         if (discoverSitemaps) throw new Error('Option --discover-sitemaps was supplied more than once');
         discoverSitemaps = true;
+      } else if (flag === '--artex-submit') {
+        if (artexSubmit) throw new Error('Option --artex-submit was supplied more than once');
+        artexSubmit = true;
+      } else {
+        if (artexConfirmDomainEgress) throw new Error('Option --artex-confirm-domain-egress was supplied more than once');
+        artexConfirmDomainEgress = true;
       }
       continue;
     }
@@ -128,6 +143,13 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     throw new Error('--url must use HTTP or HTTPS');
   }
 
+  if (artexSubmit && !artexConfirmDomainEgress) {
+    throw new Error('--artex-submit requires --artex-confirm-domain-egress because ARTEX egress is suffix-based and not port-restricted.');
+  }
+  if (artexConfirmDomainEgress && !artexSubmit) {
+    throw new Error('--artex-confirm-domain-egress is only valid together with --artex-submit.');
+  }
+
   return {
     url,
     scopePath: path.resolve(scopePath),
@@ -146,6 +168,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     ...(values.get('--headers-file') !== undefined && {
       headersFile: path.resolve(values.get('--headers-file')!),
     }),
+    artexSubmit,
+    artexConfirmDomainEgress,
+    artexTimeoutSeconds: parsePositiveInteger(values.get('--artex-timeout-seconds'), 3600, '--artex-timeout-seconds'),
   };
 }
 
@@ -222,6 +247,27 @@ async function main(): Promise<void> {
       mode: 0o600,
     }),
   ]);
+
+  if (options.artexSubmit) {
+    try {
+      const artexResult = await createArtexCoverageTask({
+        baseUrl: process.env.ARTEX_BASE_URL ?? '',
+        ...(process.env.ARTEX_TOKEN !== undefined && { token: process.env.ARTEX_TOKEN }),
+        ...(process.env.ARTEX_USERNAME !== undefined && { username: process.env.ARTEX_USERNAME }),
+        ...(process.env.ARTEX_PASSWORD !== undefined && { password: process.env.ARTEX_PASSWORD }),
+      }, {
+        targetUrl: scopeDecision.normalizedUrl,
+        report: result.report,
+        timeoutSeconds: options.artexTimeoutSeconds,
+      });
+      process.stdout.write(`ARTEX task created: #${artexResult.taskId} (scope ${artexResult.scopeKind} ${artexResult.targetHost}, operator-approved row #${artexResult.scopeId}).\\n`);
+      process.stdout.write(`ARTEX tasks: ${artexResult.tasksUrl}\\n`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown ARTEX integration error.';
+      process.stderr.write(`ARTEX submission failed; local reports were preserved: ${message}\\n`);
+      process.exitCode = 4;
+    }
+  }
 
   process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; sitemap URLs: ${result.report.summary.sitemapDiscovered}; robots hints: ${result.report.summary.robotsHints}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
   process.stdout.write(`Reports written to: ${options.outputPath}\n`);
