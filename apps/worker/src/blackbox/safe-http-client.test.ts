@@ -291,7 +291,7 @@ describe('Safe HTTP Client', () => {
       observed.push({ url: target.url.toString(), headers });
       if (observed.length === 1) {
         return {
-          ...response(302, '', { location: 'https://other.example/next' }),
+          ...response(302, '', { location: 'https://other.example.com/next' }),
           url: target.url.toString(),
         };
       }
@@ -300,7 +300,7 @@ describe('Safe HTTP Client', () => {
     const client = createSafeHttpClient(transport, resolver);
     const multiHostScope: BlackboxScope = {
       ...scope,
-      allowedHosts: ['example.com', 'other.example'],
+      allowedHosts: ['example.com', 'other.example.com'],
     };
 
     await client('https://example.com/', multiHostScope, {
@@ -381,18 +381,6 @@ describe('Safe HTTP Client', () => {
   });
 
   it('replays only unexpired cookies matching the HTTPS origin and request path', async () => {
-    const observed: Array<{ url: string; cookie?: string }> = [];
-    const client = createSafeHttpClient(async target => {
-      observed.push({ url: target.url.toString(), cookie: undefined });
-      if (observed.length === 1) {
-        return {
-          ...response(302, '', { location: '/public' }),
-          url: target.url.toString(),
-        };
-      }
-      return { ...response(200, 'OK'), url: target.url.toString() };
-    }, resolver);
-
     const captured: Array<{ url: string; cookie?: string }> = [];
     const redirectingClient = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
       captured.push({ url: target.url.toString(), cookie: headers?.cookie });
@@ -412,8 +400,6 @@ describe('Safe HTTP Client', () => {
 
     assert.equal(captured[0]?.cookie, 'path=account; domain=wide');
     assert.equal(captured[1]?.cookie, 'domain=wide');
-    void client;
-    void observed;
   });
 
   it('rejects cookie replay over HTTP and blocks state-changing authenticated URLs', async () => {
@@ -460,7 +446,7 @@ describe('Safe HTTP Client', () => {
       cookies: [{
         name: 'session',
         value: 'test-session',
-        domain: '.example',
+        domain: '.example.com',
         path: '/',
         expires: -1,
         secure: true,
