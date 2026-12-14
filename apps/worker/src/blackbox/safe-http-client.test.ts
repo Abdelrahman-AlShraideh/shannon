@@ -105,7 +105,7 @@ describe('Node HTTP Transport', () => {
   it('adds approved authentication headers to the Node request', async () => {
     let capturedHeaders: Record<string, string> | undefined;
 
-    mock.method(http, 'request', ((...args: any[]) => {
+    mock.method(https, 'request', ((...args: any[]) => {
       capturedHeaders = args[1].headers;
       const onResponse = args[2];
       const request = new EventEmitter() as EventEmitter & {
@@ -135,7 +135,7 @@ describe('Node HTTP Transport', () => {
     try {
       await safeNodeHttpTransport(
         {
-          url: new URL('http://example.com/'),
+          url: new URL('https://example.com/'),
           address: '93.184.216.34',
           family: 4,
         },
