@@ -32,6 +32,34 @@ const scope: BlackboxScope = {
 
 Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
 
+## Run the current experimental assessment
+
+Build the worker:
+
+```bash
+pnpm install
+pnpm --filter @shannon/worker run build
+```
+
+Copy the example scope and edit it to list only the exact assets you are authorized to test:
+
+```bash
+cp configs/blackbox-scope.example.json ./my-scope.json
+```
+
+Run the bounded assessment:
+
+```bash
+pnpm --filter @shannon/worker run blackbox -- \
+  --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --max-pages 25 \
+  --max-depth 2 \
+  --out ./blackbox-results
+```
+
+The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
+
 ## Current module capabilities
 
 - `scope.ts`: deterministic URL and policy validation.
