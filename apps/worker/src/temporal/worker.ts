@@ -354,6 +354,10 @@ function parseCliArgs(argv: string[]): CliArgs {
     console.error('Error: --blackbox cannot be combined with --validate-auth.');
     process.exit(1);
   }
+  if (validateModel && blackboxAssessment) {
+    console.error('Error: --blackbox cannot be combined with --validate-model.');
+    process.exit(1);
+  }
 
   if (!taskQueue) {
     console.error('Error: --task-queue is required');
