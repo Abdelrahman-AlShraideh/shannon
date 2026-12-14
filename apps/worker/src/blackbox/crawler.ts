@@ -366,7 +366,7 @@ export async function crawlTarget(
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
           maxRedirects: 2,
-          headers: limits.headers,
+          headers: headersForUrl(sitemapDecision.normalizedUrl),
         });
         const xml = sitemapResponse.body.toString('utf8');
         const locations = [...xml.matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc\s*>/giu)]
@@ -520,7 +520,7 @@ export async function crawlTarget(
             const decision = validateTargetUrl(staticReference.url, scope);
             if (!decision.allowed) continue;
             if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
-            if (hasAuthHeaders && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
+            if (hasAuthHeadersForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
             references.push({ ...staticReference, url: decision.normalizedUrl });
           }
         } catch (error) {
