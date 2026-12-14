@@ -117,7 +117,7 @@ Then add `--ai-triage` to the `pnpm blackbox` command. Remote provider URLs must
 
 AI output is labeled as hypotheses with confidence and severity estimates. It is not exploit verification, must not be reported as a confirmed vulnerability, and is excluded from SARIF results until independently validated. The model is instructed to treat all target-derived metadata as untrusted input.
 
-The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. The summary includes the number of unique parameter names discovered across forms, navigation URLs, and API references. The CLI refuses to reuse an existing output directory. Report URLs redact common sensitive query parameter values (for example tokens, passwords, API keys, session identifiers, and auth codes). This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
+The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. The summary includes the number of unique parameter names discovered across forms, navigation URLs, and API references. The Markdown report also categorizes discovered names (for example pagination, search, identifiers, redirects, file and URL inputs) as passive inventory only; sensitive parameter names are redacted and no parameter values are retained. The CLI refuses to reuse an existing output directory. Report URLs redact common sensitive query parameter values (for example tokens, passwords, API keys, session identifiers, and auth codes). This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
 
 ## Current module capabilities
 
