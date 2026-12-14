@@ -55,14 +55,35 @@ function normalizeBaseUrl(raw: string): string {
   return url.toString().replace(/\/+$/u, '');
 }
 
+async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error('ARTEX API response exceeded the 128 KB limit.');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function readJsonResponse(response: Response): Promise<unknown> {
   if (!response.ok) {
     throw new Error(`ARTEX API returned HTTP ${response.status}.`);
   }
-  const text = await response.text();
-  if (Buffer.byteLength(text, 'utf8') > 128_000) {
-    throw new Error('ARTEX API response exceeded the 128 KB limit.');
-  }
+  const text = await readLimitedText(response, 128_000);
   try {
     return JSON.parse(text) as unknown;
   } catch {
