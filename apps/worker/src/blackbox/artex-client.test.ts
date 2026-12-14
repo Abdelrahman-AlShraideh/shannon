@@ -147,4 +147,18 @@ describe('ARTEX integration', () => {
       report,
     }, fetcher), /task 125 was created, but operator scope approval could not be verified/);
   });
+  it('rejects oversized ARTEX API responses while streaming', async () => {
+    const fetcher = async () => new Response('x'.repeat(128_001), { status: 200 });
+
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      token: 'session-token',
+    }, {
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
+      report,
+    }, fetcher), /exceeded the 128 KB limit/);
+  });
+
 });
