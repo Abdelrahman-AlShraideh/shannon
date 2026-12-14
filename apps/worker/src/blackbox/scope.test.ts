@@ -84,5 +84,33 @@ describe('Blackbox Scope Validation', () => {
       code: 'CREDENTIALS_NOT_ALLOWED',
     });
   });
+  it('blocks percent-encoded excluded path segments', () => {
+    for (const path of [
+      'https://example.com/%61dmin/users',
+      'https://example.com/%2561dmin/users',
+      'https://example.com/ADMIN/users',
+      'https://example.com/admin;session=1',
+      'https://example.com/public/../admin/users',
+    ]) {
+      const result = validateTargetUrl(path, scope);
+      assert.deepEqual(result, { allowed: false, code: 'PATH_EXCLUDED' }, path);
+    }
+  });
+
+  it('fails closed on malformed or excessively encoded paths', () => {
+    for (const path of [
+      'https://example.com/%zz',
+      'https://example.com/%2525252561dmin',
+    ]) {
+      const result = validateTargetUrl(path, scope);
+      assert.deepEqual(result, { allowed: false, code: 'PATH_EXCLUDED' }, path);
+    }
+  });
+
+  it('does not treat sibling path prefixes as excluded', () => {
+    const result = validateTargetUrl('https://example.com/administrator', scope);
+    assert.equal(result.allowed, true);
+  });
+
 });
 
