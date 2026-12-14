@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { runBlackboxAssessment } from './assessment.js';
+import type { BlackboxScope } from './scope.js';
+
+interface CliOptions {
+  readonly url: string;
+  readonly scopePath: string;
+  readonly outputPath: string;
+  readonly maxPages: number;
+  readonly maxDepth: number;
+  readonly timeoutMs: number;
+  readonly maxResponseBytes: number;
+}
+
+function printHelp(): void {
+  process.stdout.write(`Shannon Blackbox (experimental)
+
+Usage:
+  node apps/worker/dist/blackbox/cli.js --url <url> --scope <scope.json> [options]
+
+Required:
+  --url <url>                  Starting URL
+  --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
+
+Options:
+  --out <path>                 Output directory (default: ./blackbox-results)
+  --max-pages <number>         Maximum pages to fetch (default: 25, max: 100)
+  --max-depth <number>         Maximum link depth (default: 2, max: 5)
+  --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
+  --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
+  --help                       Show this help
+
+Only use against assets you own or are explicitly authorized to assess.
+The current version performs bounded link discovery and passive header checks only.
+`);
+}
+
+function parsePositiveInteger(value: string | undefined, fallback: number, name: string): number {
+  if (value === undefined) return fallback;
+  if (!/^\d+$/u.test(value)) throw new Error(`Invalid value for ${name}: ${value}`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new Error(`Invalid value for ${name}: ${value}`);
+  }
+  return parsed;
+}
+
+function parseNonNegativeInteger(value: string | undefined, fallback: number, name: string): number {
+  if (value === undefined) return fallback;
+  if (!/^\d+$/u.test(value)) throw new Error(`Invalid value for ${name}: ${value}`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error(`Invalid value for ${name}: ${value}`);
+  }
+  return parsed;
+}
+
+function parseOptions(argv: readonly string[]): CliOptions | null {
+  if (argv.includes('--help') || argv.includes('-h')) return null;
+
+  const values = new Map<string, string>();
+  const allowed = new Set([
+    '--url', '--scope', '--out', '--max-pages', '--max-depth',
+    '--timeout-ms', '--max-response-bytes',
+  ]);
+
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (!flag || !allowed.has(flag)) throw new Error(`Unknown option: ${flag ?? ''}`);
+    const value = argv[i + 1];
+    if (!value || value.startsWith('--')) throw new Error(`Option ${flag} requires a value`);
+    if (values.has(flag)) throw new Error(`Option ${flag} was supplied more than once`);
+    values.set(flag, value);
+    i++;
+  }
+
+  const url = values.get('--url');
+  const scopePath = values.get('--scope');
+  if (!url) throw new Error('--url is required');
+  if (!scopePath) throw new Error('--scope is required');
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error('--url must be a valid absolute URL');
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error('--url must use HTTP or HTTPS');
+  }
+
+  return {
+    url,
+    scopePath: path.resolve(scopePath),
+    outputPath: path.resolve(values.get('--out') ?? './blackbox-results'),
+    maxPages: parsePositiveInteger(values.get('--max-pages'), 25, '--max-pages'),
+    maxDepth: parseNonNegativeInteger(values.get('--max-depth'), 2, '--max-depth'),
+    timeoutMs: parsePositiveInteger(values.get('--timeout-ms'), 10_000, '--timeout-ms'),
+    maxResponseBytes: parsePositiveInteger(
+      values.get('--max-response-bytes'),
+      1_000_000,
+      '--max-response-bytes',
+    ),
+  };
+}
+
+async function main(): Promise<void> {
+  const options = parseOptions(process.argv.slice(2));
+  if (options === null) {
+    printHelp();
+    return;
+  }
+
+  const rawScope: unknown = JSON.parse(await readFile(options.scopePath, 'utf8'));
+  if (rawScope === null || typeof rawScope !== 'object' || Array.isArray(rawScope)) {
+    throw new Error('Scope file must contain a JSON object.');
+  }
+
+  const scope = rawScope as BlackboxScope;
+  const result = await runBlackboxAssessment(options.url, scope, {
+    maxPages: options.maxPages,
+    maxDepth: options.maxDepth,
+    timeoutMs: options.timeoutMs,
+    maxResponseBytes: options.maxResponseBytes,
+  });
+
+  await mkdir(options.outputPath, { recursive: true });
+  await Promise.all([
+    writeFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n', {
+      encoding: 'utf8',
+      mode: 0o600,
+    }),
+    writeFile(path.join(options.outputPath, 'report.md'), result.markdown, {
+      encoding: 'utf8',
+      mode: 0o600,
+    }),
+    writeFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(result.sarif, null, 2) + '\n', {
+      encoding: 'utf8',
+      mode: 0o600,
+    }),
+  ]);
+
+  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; request failures: ${result.report.summary.requestFailures}.\n`);
+  process.stdout.write(`Reports written to: ${options.outputPath}\n`);
+  if (result.report.summary.requestFailures > 0) process.exitCode = 2;
+}
+
+main().catch(error => {
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`Blackbox assessment failed: ${message}\n`);
+  process.exitCode = 1;
+});
