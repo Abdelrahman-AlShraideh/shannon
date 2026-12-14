@@ -51,4 +51,35 @@ describe('Passive security header analysis', () => {
     ));
     assert.ok(findings.every(finding => finding.recommendation.length > 0));
   });
+
+  it('checks security attributes on session-like cookies', () => {
+    const findings = analyzeSecurityHeaders({
+      'set-cookie': ['sessionId=abc123; Path=/; SameSite=Lax'],
+    }, { isHttps: true });
+    const ids = findings.map(finding => finding.id);
+
+    assert.ok(ids.includes('session-cookie-missing-secure'));
+    assert.ok(ids.includes('session-cookie-missing-httponly'));
+    assert.ok(!ids.includes('session-cookie-missing-samesite'));
+  });
+
+  it('flags SameSite=None cookies without Secure', () => {
+    const findings = analyzeSecurityHeaders({
+      'set-cookie': ['authToken=abc123; Path=/; HttpOnly; SameSite=None'],
+    }, { isHttps: true });
+
+    assert.ok(findings.some(finding =>
+      finding.id === 'session-cookie-samesite-none-without-secure'
+    ));
+  });
+
+  it('does not flag non-session cookies for missing HttpOnly', () => {
+    const findings = analyzeSecurityHeaders({
+      'set-cookie': ['theme=dark; Path=/'],
+    }, { isHttps: true });
+
+    assert.ok(!findings.some(finding =>
+      finding.id === 'session-cookie-missing-httponly'
+    ));
+  });
 });
