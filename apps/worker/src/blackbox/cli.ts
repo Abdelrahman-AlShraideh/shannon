@@ -150,6 +150,8 @@ async function main(): Promise<void> {
   }
 
   const scope = rawScope as BlackboxScope;
+  await mkdir(path.dirname(options.outputPath), { recursive: true });
+  await mkdir(options.outputPath, { mode: 0o700 });
   const aiTriageProvider = options.aiTriage
     ? createOpenAiCompatibleTriage({
         apiKey: process.env.OPENAI_API_KEY ?? '',
@@ -168,8 +170,6 @@ async function main(): Promise<void> {
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
-  await mkdir(path.dirname(options.outputPath), { recursive: true });
-  await mkdir(options.outputPath, { mode: 0o700 });
   await Promise.all([
     writeFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n', {
       encoding: 'utf8',
