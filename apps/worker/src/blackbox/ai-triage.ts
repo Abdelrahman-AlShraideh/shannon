@@ -195,6 +195,7 @@ export function createOpenAiCompatibleTriage(
         'If the evidence is insufficient, return an empty hypotheses array.',
         'Every hypothesis must cite one or more exact URLs from the supplied evidence list.',
         'Every hypothesis must have status hypothesis; nothing here is a confirmed vulnerability.',
+        'Allowed categories: authentication, authorization, input-validation, information-disclosure, configuration, other. Severity and confidence must each be low, medium, or high.',
         'Return JSON with a single top-level hypotheses array. Each item must contain title, category, severity, confidence, rationale, evidenceUrls, and safeVerification.',
       ].join('\n');
 
