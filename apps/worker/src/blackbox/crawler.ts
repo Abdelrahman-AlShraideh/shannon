@@ -1,4 +1,4 @@
-import type { BlackboxScope } from './scope.js';
+import type { BlackboxScope, ScopeDecision } from './scope.js';
 import { validateTargetUrl } from './scope.js';
 import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
 
@@ -181,7 +181,7 @@ export async function crawlTarget(
     const html = response.body.toString('utf8');
     const inScopeLinks = extractHtmlLinks(html, response.url)
       .map(link => validateTargetUrl(link, scope))
-      .filter((decision): decision is Extract<typeof decision, { allowed: true }> =>
+      .filter((decision): decision is Extract<ScopeDecision, { allowed: true }> =>
         decision.allowed,
       )
       .map(decision => decision.normalizedUrl);
