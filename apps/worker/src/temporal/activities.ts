@@ -1135,7 +1135,6 @@ export interface BlackboxAssessmentActivityResult {
   readonly observations: number;
   readonly endpointReferences: number;
   readonly parameterNames: number;
-  readonly outputDirectory: string;
 }
 
 export async function runBlackboxAssessmentActivity(
@@ -1189,6 +1188,7 @@ export async function runBlackboxAssessmentActivity(
       maxResponseBytes: 1_000_000,
       discoverSitemaps: true,
       discoverScripts: true,
+      ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
       ...(cookies.length > 0 && { cookies }),
     });
 
@@ -1226,7 +1226,6 @@ export async function runBlackboxAssessmentActivity(
       observations: result.report.summary.observations,
       endpointReferences: result.report.summary.endpointReferences,
       parameterNames: result.report.summary.parameterNames,
-      outputDirectory,
     };
   } finally {
     clearInterval(heartbeatInterval);
