@@ -200,7 +200,7 @@ describe('Scope-aware crawler', () => {
     };
 
     await assert.rejects(
-      crawlTarget('https://example.com/logout', scope, {
+      crawlTarget('https://example.com/delete', { ...scope, excludedPaths: [] }, {
         headers: { authorization: 'Bearer test-token' },
       }, request),
       /potentially state-changing/,
@@ -218,7 +218,7 @@ describe('Scope-aware crawler', () => {
       );
     };
 
-    await crawlTarget('https://example.com/', scope, {
+    await crawlTarget('https://example.com/', { ...scope, excludedPaths: [] }, {
       maxPages: 5,
       headers: { cookie: 'session=test' },
     }, request);
