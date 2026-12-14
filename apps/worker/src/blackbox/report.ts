@@ -1,0 +1,196 @@
+import type { CrawlResult } from './crawler.js';
+import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
+
+export interface BlackboxReportFinding extends HeaderFinding {
+  readonly url: string;
+  readonly status: 'observed';
+}
+
+export interface BlackboxReport {
+  readonly schemaVersion: '1.0';
+  readonly target: string;
+  readonly generatedAt: string;
+  readonly summary: {
+    readonly pagesVisited: number;
+    readonly requestFailures: number;
+    readonly observations: number;
+  };
+  readonly findings: readonly BlackboxReportFinding[];
+  readonly pages: CrawlResult['pages'];
+  readonly failures: CrawlResult['failures'];
+}
+
+export interface SarifLog {
+  readonly $schema: string;
+  readonly version: '2.1.0';
+  readonly runs: readonly [{
+    readonly tool: {
+      readonly driver: {
+        readonly name: 'Shannon Blackbox';
+        readonly informationUri: 'https://github.com/Abdelrahman-AlShraideh/shannon';
+        readonly rules: readonly {
+          readonly id: string;
+          readonly shortDescription: { readonly text: string };
+          readonly fullDescription: { readonly text: string };
+          readonly help: { readonly text: string };
+          readonly defaultConfiguration: {
+            readonly level: 'note' | 'warning' | 'error';
+          };
+        }[];
+      };
+    };
+    readonly results: readonly {
+      readonly ruleId: string;
+      readonly level: 'note' | 'warning' | 'error';
+      readonly message: { readonly text: string };
+      readonly locations: readonly [{
+        readonly physicalLocation: {
+          readonly artifactLocation: { readonly uri: string };
+        };
+      }];
+      readonly properties: {
+        readonly status: 'observed';
+        readonly evidence: string;
+      };
+    }[];
+  }];
+}
+
+function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'error' {
+  if (severity === 'medium') return 'warning';
+  if (severity === 'low') return 'note';
+  return 'note';
+}
+
+function markdownCell(value: string): string {
+  return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');
+}
+
+export function createBlackboxReport(
+  crawl: CrawlResult,
+  generatedAt = new Date().toISOString(),
+): BlackboxReport {
+  const findings: BlackboxReportFinding[] = crawl.pages.flatMap(page =>
+    page.headerFindings.map(finding => ({
+      ...finding,
+      url: page.url,
+      status: 'observed' as const,
+    })),
+  );
+
+  return {
+    schemaVersion: '1.0',
+    target: crawl.startUrl,
+    generatedAt,
+    summary: {
+      pagesVisited: crawl.pages.length,
+      requestFailures: crawl.failures.length,
+      observations: findings.length,
+    },
+    findings,
+    pages: crawl.pages,
+    failures: crawl.failures,
+  };
+}
+
+export function renderMarkdownReport(report: BlackboxReport): string {
+  const lines = [
+    '# Blackbox Security Assessment',
+    '',
+    `- Target: ${report.target}`,
+    `- Generated: ${report.generatedAt}`,
+    `- Pages visited: ${report.summary.pagesVisited}`,
+    `- Request failures: ${report.summary.requestFailures}`,
+    `- Observations: ${report.summary.observations}`,
+    '',
+    '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
+    '',
+    '## Observations',
+    '',
+  ];
+
+  if (report.findings.length === 0) {
+    lines.push('No security-header observations were recorded.', '');
+  } else {
+    for (const finding of report.findings) {
+      lines.push(
+        `### ${finding.title}`,
+        '',
+        `- Severity: ${finding.severity}`,
+        `- Status: ${finding.status}`,
+        `- URL: ${finding.url}`,
+        `- Evidence: ${finding.evidence}`,
+        `- Recommendation: ${finding.recommendation}`,
+        '',
+      );
+    }
+  }
+
+  lines.push('## Crawled Pages', '');
+  lines.push('| URL | Status | Depth | Content type |');
+  lines.push('| --- | ---: | ---: | --- |');
+  for (const page of report.pages) {
+    lines.push(
+      `| ${markdownCell(page.url)} | ${page.statusCode} | ${page.depth} | ${markdownCell(page.contentType)} |`,
+    );
+  }
+
+  lines.push('', '## Request Failures', '');
+  if (report.failures.length === 0) {
+    lines.push('None.', '');
+  } else {
+    for (const failure of report.failures) {
+      lines.push(
+        `- ${failure.code}: ${failure.url} — ${failure.message}`,
+      );
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+export function renderSarifReport(report: BlackboxReport): SarifLog {
+  const rulesById = new Map<string, BlackboxReportFinding>();
+  for (const finding of report.findings) {
+    if (!rulesById.has(finding.id)) rulesById.set(finding.id, finding);
+  }
+
+  const rules = [...rulesById.values()].map(finding => ({
+    id: finding.id,
+    shortDescription: { text: finding.title },
+    fullDescription: { text: finding.evidence },
+    help: { text: finding.recommendation },
+    defaultConfiguration: { level: sarifLevel(finding.severity) },
+  }));
+
+  const results = report.findings.map(finding => ({
+    ruleId: finding.id,
+    level: sarifLevel(finding.severity),
+    message: { text: finding.title },
+    locations: [{
+      physicalLocation: {
+        artifactLocation: { uri: finding.url },
+      },
+    }] as const,
+    properties: {
+      status: finding.status,
+      evidence: finding.evidence,
+    },
+  }));
+
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'Shannon Blackbox',
+          informationUri: 'https://github.com/Abdelrahman-AlShraideh/shannon',
+          rules,
+        },
+      },
+      results,
+    }],
+  };
+}
