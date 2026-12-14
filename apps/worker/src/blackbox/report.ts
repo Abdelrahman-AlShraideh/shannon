@@ -93,6 +93,16 @@ function redactUrl(rawUrl: string): string {
   }
 }
 
+function redactPath(rawPath: string, baseUrl: string): string {
+  try {
+    const resolved = new URL(rawPath, baseUrl);
+    const sanitized = new URL(redactUrl(resolved.toString()));
+    return `${sanitized.pathname}${sanitized.search}`;
+  } catch {
+    return '[REDACTED_PATH]';
+  }
+}
+
 function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'error' {
   if (severity === 'high') return 'error';
   if (severity === 'medium') return 'warning';
@@ -174,7 +184,7 @@ export function createBlackboxReport(
     pages,
     failures,
     sitemapUrls: crawl.sitemapUrls.map(redactUrl),
-    robotsDisallowedPaths: crawl.robotsDisallowedPaths,
+    robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
   };
