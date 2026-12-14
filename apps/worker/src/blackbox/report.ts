@@ -18,11 +18,13 @@ export interface BlackboxReport {
     readonly endpointReferences: number;
     readonly aiHypotheses: number;
     readonly sitemapDiscovered: number;
+    readonly robotsHints: number;
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
   readonly failures: CrawlResult['failures'];
   readonly sitemapUrls: readonly string[];
+  readonly robotsDisallowedPaths: readonly string[];
   readonly aiTriage?: AiTriageResult;
   readonly aiTriageError?: string;
 }
@@ -154,11 +156,13 @@ export function createBlackboxReport(
       )).size,
       aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
       sitemapDiscovered: crawl.sitemapUrls.length,
+      robotsHints: crawl.robotsDisallowedPaths.length,
     },
     findings,
     pages,
     failures,
     sitemapUrls: crawl.sitemapUrls.map(redactUrl),
+    robotsDisallowedPaths: crawl.robotsDisallowedPaths,
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
   };
@@ -176,6 +180,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Endpoint references: ${report.summary.endpointReferences}`,
     `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
     `- Sitemap URLs discovered: ${report.summary.sitemapDiscovered}`,
+    `- Robots disallow hints: ${report.summary.robotsHints}`,
     '',
     '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
     '',
@@ -249,6 +254,14 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
+  }
+
+  lines.push('', '## Robots.txt Disallow Hints', '');
+  if (report.robotsDisallowedPaths.length === 0) {
+    lines.push('No disallow paths were observed or robots discovery was not enabled.', '');
+  } else {
+    for (const route of report.robotsDisallowedPaths) lines.push(`- ${markdownCell(route)}`);
+    lines.push('');
   }
 
   lines.push('', '## Sitemap Discovery', '');
