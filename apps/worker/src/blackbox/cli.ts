@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import type { SafeHttpCookie } from './safe-http-client.js';
+import { loadPlaywrightCookies } from './playwright-storage-state.js';
 import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
@@ -22,6 +24,7 @@ interface CliOptions {
   readonly discoverSitemaps: boolean;
   readonly discoverScripts: boolean;
   readonly headersFile?: string;
+  readonly storageStateFile?: string;
   readonly artexSubmit: boolean;
   readonly artexConfirmDomainEgress: boolean;
   readonly artexTimeoutSeconds: number;
@@ -40,6 +43,7 @@ Required:
   --url <url>                  Starting URL
   --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
   --headers-file <path>        Optional private JSON file with approved auth headers (HTTPS only)
+  --storage-state-file <path>  Optional private Playwright state file; replays matching cookies only
   --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
@@ -98,7 +102,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-response-bytes', '--headers-file', '--artex-timeout-seconds', '--findings-store',
+    '--timeout-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--artex-timeout-seconds', '--findings-store',
   ]);
   const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
@@ -183,6 +187,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     ...(values.get('--headers-file') !== undefined && {
       headersFile: path.resolve(values.get('--headers-file')!),
     }),
+    ...(values.get('--storage-state-file') !== undefined && {
+      storageStateFile: path.resolve(values.get('--storage-state-file')!),
+    }),
     artexSubmit,
     artexConfirmDomainEgress,
     artexTimeoutSeconds: parsePositiveInteger(values.get('--artex-timeout-seconds'), 3600, '--artex-timeout-seconds'),
@@ -259,6 +266,14 @@ async function main(): Promise<void> {
     }
     authHeaders = parsedHeaders as Record<string, string>;
   }
+  let cookies: SafeHttpCookie[] | undefined;
+  if (options.storageStateFile) {
+    if (Object.keys(authHeaders ?? {}).some(name => name.toLowerCase() === 'cookie')) {
+      throw new Error('Do not combine --storage-state-file with a Cookie header in --headers-file.');
+    }
+    cookies = await loadPlaywrightCookies(options.storageStateFile);
+  }
+
   const scopeDecision = validateTargetUrl(options.url, scope);
   if (!scopeDecision.allowed) {
     throw new Error(`Target rejected by scope policy: ${scopeDecision.code}`);
@@ -283,6 +298,7 @@ async function main(): Promise<void> {
     discoverSitemaps: options.discoverSitemaps,
     discoverScripts: options.discoverScripts,
     ...(authHeaders !== undefined && { headers: authHeaders }),
+    ...(cookies !== undefined && { cookies }),
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
