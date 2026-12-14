@@ -64,4 +64,24 @@ describe('Blackbox report generation', () => {
       'https://example.com/?access_token=%5BREDACTED%5D&view=public',
     );
   });
+
+  it('redacts sensitive URLs in externally supplied AI hypotheses', () => {
+    const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z', {
+      model: 'test-model',
+      hypotheses: [{
+        id: 'ai-hypothesis-1',
+        title: 'Review route',
+        category: 'authorization',
+        severity: 'low',
+        confidence: 'low',
+        rationale: 'Needs human review.',
+        evidenceUrls: ['https://example.com/api/users?token=secret-value'],
+        safeVerification: 'Review with test accounts.',
+        status: 'hypothesis',
+      }],
+    });
+
+    assert.ok(!JSON.stringify(report.aiTriage).includes('secret-value'));
+    assert.ok(JSON.stringify(report.aiTriage).includes('REDACTED'));
+  });
 });
