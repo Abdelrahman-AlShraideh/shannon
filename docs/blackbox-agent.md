@@ -56,6 +56,7 @@ pnpm blackbox --url https://staging.example.com \
   --max-pages 25 \
   --max-depth 2 \
   --probe-options \
+  --discover-sitemaps \
   --out ./blackbox-results
 ```
 
@@ -82,14 +83,14 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `network-safety.ts`: public-IP validation for IPv4/IPv6 and fail-closed DNS checks.
 - `target-validator.ts`: combines scope and network validation.
 - `safe-http-client.ts`: pinned HTTP(S) requests, bounded response bodies, redirect revalidation, and total operation deadline.
-- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions and parameter names, script URLs, and common API route references as passive inventory; it does not submit forms, execute JavaScript, or fetch script assets.
+- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions and parameter names, script URLs, and common API route references as passive inventory; the opt-in sitemap mode reads robots.txt and up to three in-scope sitemap documents. It does not submit forms, execute JavaScript, or fetch script assets.
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP script/object/base-uri directives, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
 - `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
 - `transport-security.ts`: observes HTTPS-to-HTTP downgrade redirects and HTTP script/form references on HTTPS pages.
 - `exposure-checks.ts`: scans bounded text responses for common credential-like patterns; matched values are never stored or reported.
 - `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
-- `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional AI triage, and report rendering.
+- `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional sitemap discovery, optional AI triage, and report rendering.
 - `index.ts`: exports the module surface.
 
 ## Crawler limits
