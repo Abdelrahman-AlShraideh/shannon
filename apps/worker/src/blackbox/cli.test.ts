@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +23,62 @@ const report: BlackboxReport = {
   }],
   pages: [], failures: [], sitemapUrls: [], robotsDisallowedPaths: [],
 };
+
+describe('Blackbox assessment CLI input safety', () => {
+  it('validates target scope before opening credential files', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-scope-first-'));
+    const scopePath = path.join(directory, 'scope.json');
+    const missingHeadersPath = path.join(directory, 'missing-headers.json');
+    try {
+      await writeFile(scopePath, JSON.stringify({
+        allowedHosts: ['other.example.com'],
+        allowedPorts: [443],
+      }), { mode: 0o600 });
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        '--url', 'https://example.com/',
+        '--scope', scopePath,
+        '--confirm-authorized',
+        '--headers-file', missingHeadersPath,
+      ], { encoding: 'utf8' });
+
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Target rejected by scope policy/);
+      assert.doesNotMatch(result.stderr, /ENOENT/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects symlinked authentication header files', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-header-link-'));
+    const scopePath = path.join(directory, 'scope.json');
+    const realHeadersPath = path.join(directory, 'headers.json');
+    const linkedHeadersPath = path.join(directory, 'headers-link.json');
+    try {
+      await writeFile(scopePath, JSON.stringify({
+        allowedHosts: ['example.com'],
+        allowedPorts: [443],
+      }), { mode: 0o600 });
+      await writeFile(realHeadersPath, JSON.stringify({ Authorization: 'Bearer test' }), { mode: 0o600 });
+      if (process.platform !== 'win32') await chmod(realHeadersPath, 0o600);
+      await symlink(realHeadersPath, linkedHeadersPath);
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        '--url', 'https://example.com/',
+        '--scope', scopePath,
+        '--confirm-authorized',
+        '--headers-file', linkedHeadersPath,
+      ], { encoding: 'utf8' });
+
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Headers file must be a regular file/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('Blackbox findings CLI', () => {
   it('lists and updates a finding through the public CLI entry point', async () => {
