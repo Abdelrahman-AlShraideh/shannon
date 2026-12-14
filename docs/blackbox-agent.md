@@ -73,7 +73,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 
 ## Crawler limits
 
-The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1 MB response cap. Page count is capped at 100 and depth at 5. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
+The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1 MB response cap. Page count is capped at 100, depth at 5, each request deadline at 120 seconds, and each response body at 10 MB. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
 
 ## Validation
 
