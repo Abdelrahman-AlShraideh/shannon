@@ -75,4 +75,31 @@ describe('Blackbox assessment orchestration', () => {
     assert.equal(result.report.aiTriage?.hypotheses[0]?.status, 'hypothesis');
     assert.match(result.markdown, /unverified leads/);
   });
+
+  it('preserves deterministic reports when optional AI triage fails', async () => {
+    const request: SafeRequest = async url => ({
+      url,
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: Buffer.from('<title>Test</title>'),
+      redirects: 0,
+    });
+
+    const result = await runBlackboxAssessment(
+      'https://example.com/',
+      { allowedHosts: ['example.com'], allowedPorts: [443] },
+      {
+        aiTriageProvider: {
+          analyze: async () => {
+            throw new Error('provider unavailable');
+          },
+        },
+      },
+      request,
+    );
+
+    assert.equal(result.report.summary.pagesVisited, 1);
+    assert.equal(result.aiTriageError, 'provider unavailable');
+    assert.match(result.markdown, /AI triage failed/);
+  });
 });
