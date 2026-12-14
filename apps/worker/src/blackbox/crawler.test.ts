@@ -155,5 +155,13 @@ describe('Scope-aware crawler', () => {
       crawlTarget('https://example.com/', scope, { maxPages: 101 }, request),
       /Invalid crawl limits/,
     );
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { timeoutMs: 120_001 }, request),
+      /Invalid crawl limits/,
+    );
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { maxResponseBytes: 10_000_001 }, request),
+      /Invalid crawl limits/,
+    );
   });
 });
