@@ -31,6 +31,27 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
     recommendation: 'Determine whether the token is live or sensitive; avoid embedding reusable credentials in public responses.',
   },
   {
+    id: 'possible-stack-trace-disclosure',
+    title: 'Possible application stack trace in response content',
+    severity: 'low',
+    pattern: /(?:Traceback \\(most recent call last\\):|Exception in thread|Stack trace:|\\bat [\\w.$]+\\([^)]*:\\d+:\\d+\\))/gu,
+    recommendation: 'Disable verbose error pages in production and log detailed exceptions server-side only.',
+  },
+  {
+    id: 'possible-directory-listing',
+    title: 'Possible directory listing in response content',
+    severity: 'low',
+    pattern: /(?:<title>\\s*Index of \\/|Parent Directory)/giu,
+    recommendation: 'Disable directory indexing on web servers unless it is explicitly required.',
+  },
+  {
+    id: 'possible-phpinfo-disclosure',
+    title: 'Possible PHP configuration information page',
+    severity: 'medium',
+    pattern: /PHP Version\\s+\\d+\\.\\d+/giu,
+    recommendation: 'Remove public phpinfo pages and restrict diagnostic endpoints to authorized administrators.',
+  },
+  {
     id: 'possible-secret-assignment',
     title: 'Secret-like assignment in response content',
     severity: 'medium',
