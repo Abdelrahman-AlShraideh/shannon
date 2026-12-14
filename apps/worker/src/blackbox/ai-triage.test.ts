@@ -102,4 +102,42 @@ describe('OpenAI-compatible AI triage', () => {
       baseUrl: 'http://127.0.0.1:11434/v1',
     }));
   });
+  it('redacts sensitive path tokens before sending metadata to the model', async () => {
+    let requestBody = '';
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'https://example.com/reset/super-secret-reset-token',
+      pages: [{
+        ...crawl.pages[0]!,
+        url: 'https://example.com/magic-link/private-login-token',
+        references: [{
+          url: 'https://example.com/api/session-token/private-session-value',
+          kind: 'api-reference',
+        }],
+      }],
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async (_input, init) => {
+      requestBody = String(init?.body ?? '');
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await provider.analyze(sensitiveCrawl);
+    assert.ok(!requestBody.includes('super-secret-reset-token'));
+    assert.ok(!requestBody.includes('private-login-token'));
+    assert.ok(!requestBody.includes('private-session-value'));
+    assert.ok(requestBody.includes('[REDACTED]'));
+  });
+
+  it('rejects oversized model responses', async () => {
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async () => new Response('x'.repeat(1_000_001), { status: 200 }));
+
+    await assert.rejects(provider.analyze(crawl), /exceeded the 1 MB limit/);
+  });
+
 });
