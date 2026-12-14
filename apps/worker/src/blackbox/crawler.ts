@@ -341,6 +341,7 @@ export async function crawlTarget(
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: limits.maxResponseBytes,
         maxRedirects: 3,
+        headers: limits.headers,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
