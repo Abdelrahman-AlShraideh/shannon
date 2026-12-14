@@ -66,6 +66,11 @@ export interface SarifLog {
 }
 
 const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
+const SENSITIVE_PATH_MARKERS = new Set([
+  'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
+  'magic-link', 'verify', 'verification', 'token', 'access-token',
+  'refresh-token', 'session-token',
+]);
 
 function redactUrl(rawUrl: string): string {
   try {
@@ -75,6 +80,13 @@ function redactUrl(rawUrl: string): string {
         url.searchParams.set(key, '[REDACTED]');
       }
     }
+    const segments = url.pathname.split('/');
+    for (let index = 1; index < segments.length; index++) {
+      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+        segments[index] = '[REDACTED]';
+      }
+    }
+    url.pathname = segments.join('/');
     return url.toString();
   } catch {
     return rawUrl;
