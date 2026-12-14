@@ -115,6 +115,9 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
   const add = (reference: DiscoveredReference | undefined): void => {
     if (!reference) return;
     const key = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
+    if (reference.kind === 'api-reference' && reference.method !== undefined) {
+      references.delete(`${reference.kind}::${reference.url}`);
+    }
     references.set(key, reference);
   };
 
