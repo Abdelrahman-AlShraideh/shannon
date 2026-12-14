@@ -220,6 +220,13 @@ export function createOpenAiCompatibleTriage(
           references: page.references.map(reference => ({
             ...reference,
             url: redactUrl(reference.url),
+            ...(reference.parameters !== undefined && {
+              parameters: reference.parameters.map(parameter =>
+                /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(parameter)
+                  ? '[REDACTED]'
+                  : parameter,
+              ),
+            }),
           })),
           observations: page.headerFindings.map(finding => ({
             id: finding.id,
