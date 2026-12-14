@@ -1,0 +1,142 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createArtexCoverageTask } from './artex-client.js';
+import type { BlackboxReport } from './report.js';
+
+const report = {
+  summary: {
+    pagesVisited: 2,
+    endpointReferences: 3,
+    headerFindings: 1,
+    aiHypotheses: 0,
+    sitemapDiscovered: 0,
+    robotsHints: 0,
+    requestFailures: 0,
+  },
+  findings: [{
+    id: 'missing-csp',
+    title: 'Content Security Policy is missing',
+    severity: 'medium',
+    evidence: 'No CSP header was present.',
+    recommendation: 'Add a CSP.',
+    status: 'observed',
+    url: 'https://example.com/',
+  }],
+  pages: [{ url: 'https://example.com/' }],
+} as unknown as BlackboxReport;
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('ARTEX integration', () => {
+  it('logs in, creates a guarded coverage task, then grants operator scope', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetcher = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/api/auth/login')) return jsonResponse({ token: 'session-token' });
+      if (url.endsWith('/api/tasks')) return jsonResponse({ id: '123' }, 201);
+      if (url.endsWith('/api/tasks/123/scope')) {
+        return jsonResponse({ id: 55, approved_by_operator: true, kind: 'subdomain' });
+      }
+      throw new Error('Unexpected ARTEX API route');
+    };
+
+    const result = await createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      username: 'ARTEX',
+      password: 'test-password',
+    }, {
+      targetUrl: 'https://api.example.com/v1',
+      report,
+    }, fetcher);
+
+    assert.equal(result.taskId, '123');
+    assert.equal(result.scopeId, 55);
+    assert.equal(result.scopeKind, 'subdomain');
+    assert.equal(result.targetHost, 'api.example.com');
+    assert.equal(result.turbo, false);
+    assert.equal(result.targetGate, true);
+    assert.equal(calls.length, 3);
+
+    const taskBody = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
+    assert.equal(taskBody.turbo, false);
+    assert.equal(taskBody.target_gate, true);
+    assert.equal(taskBody.task_mode, 'coverage');
+    assert.equal(taskBody.coverage_profile, 'web_api');
+    assert.equal('intercept_rules' in taskBody, false);
+
+    const scopeBody = JSON.parse(String(calls[2]?.init.body)) as Record<string, unknown>;
+    assert.equal(scopeBody.kind, 'subdomain');
+    assert.equal(scopeBody.value, 'api.example.com');
+    assert.equal(calls[2]?.init.headers && (calls[2]?.init.headers as Record<string, string>).authorization, 'Bearer session-token');
+    assert.ok(!String(calls[1]?.init.body).includes('test-password'));
+  });
+
+  it('uses an exact IP scope for IP-literal targets', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetcher = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/api/tasks')) return jsonResponse({ id: 124 }, 201);
+      if (url.endsWith('/api/tasks/124/scope')) return jsonResponse({ id: 56, approved_by_operator: true }, 200);
+      throw new Error('Unexpected ARTEX API route');
+    };
+
+    const result = await createArtexCoverageTask({
+      baseUrl: 'https://artex.example.net',
+      token: 'existing-token',
+    }, {
+      targetUrl: 'https://198.51.100.20/',
+      report,
+    }, fetcher);
+
+    assert.equal(result.scopeKind, 'ip');
+    const scopeBody = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
+    assert.equal(scopeBody.kind, 'ip');
+    assert.equal(scopeBody.value, '198.51.100.20');
+  });
+
+  it('rejects remote plaintext ARTEX endpoints', () => {
+    assert.throws(() => createArtexCoverageTask({
+      baseUrl: 'http://artex.example.net',
+      token: 'token',
+    }, {
+      targetUrl: 'https://example.com/',
+      report,
+    }), /must use HTTPS/);
+  });
+
+  it('requires credentials when no session token is supplied', async () => {
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://localhost:8787',
+    }, {
+      targetUrl: 'https://example.com/',
+      report,
+    }), /requires ARTEX_TOKEN or ARTEX_PASSWORD/);
+  });
+
+  it('fails closed when ARTEX does not confirm operator-approved scope', async () => {
+    const fetcher = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/tasks')) return jsonResponse({ id: '125' }, 201);
+      if (url.endsWith('/api/tasks/125/scope')) {
+        return jsonResponse({ id: 57, approved_by_operator: false });
+      }
+      throw new Error('Unexpected ARTEX API route');
+    };
+
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      token: 'session-token',
+    }, {
+      targetUrl: 'https://example.com/',
+      report,
+    }, fetcher), /task 125 was created, but operator scope approval could not be verified/);
+  });
+});
