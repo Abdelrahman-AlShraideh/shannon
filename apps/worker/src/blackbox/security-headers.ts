@@ -56,6 +56,63 @@ export function analyzeSecurityHeaders(
     });
   }
 
+  if (csp) {
+    const directives = new Map<string, string[]>();
+    for (const directive of csp.split(';')) {
+      const [name, ...values] = directive.trim().toLowerCase().split(/\\s+/u);
+      if (name) directives.set(name, values);
+    }
+    const scriptSources = directives.get('script-src') ??
+      directives.get('default-src') ??
+      [];
+    const unsafeScriptKeywords = scriptSources.filter(value =>
+      value === "'unsafe-inline'" || value === "'unsafe-eval'",
+    );
+
+    if (unsafeScriptKeywords.length > 0) {
+      findings.push({
+        id: 'csp-unsafe-script-sources',
+        title: 'CSP permits unsafe script execution sources',
+        severity: 'medium',
+        evidence: `script-src includes: ${unsafeScriptKeywords.join(', ')}`,
+        recommendation: 'Remove unsafe-inline and unsafe-eval where possible; use nonces or hashes for required inline scripts.',
+      });
+    }
+
+    if (scriptSources.includes('*')) {
+      findings.push({
+        id: 'csp-wildcard-script-source',
+        title: 'CSP allows scripts from any origin',
+        severity: 'medium',
+        evidence: 'script-src or default-src contains a wildcard source.',
+        recommendation: 'Restrict script sources to trusted origins and use nonces or hashes where appropriate.',
+      });
+    }
+
+    if (!directives.has('object-src') ||
+        !directives.get('object-src')?.includes("'none'")) {
+      findings.push({
+        id: 'csp-object-src-not-none',
+        title: 'CSP does not explicitly disable object content',
+        severity: 'low',
+        evidence: directives.has('object-src')
+          ? `object-src is set to: ${(directives.get('object-src') ?? []).join(' ')}`
+          : 'No object-src directive was present.',
+        recommendation: "Set object-src 'none' unless legacy object content is required.",
+      });
+    }
+
+    if (!directives.has('base-uri')) {
+      findings.push({
+        id: 'csp-base-uri-missing',
+        title: 'CSP does not restrict base URI changes',
+        severity: 'low',
+        evidence: 'No base-uri directive was present.',
+        recommendation: "Set base-uri 'self' or 'none' to reduce the risk of injected base elements changing relative URL resolution.",
+      });
+    }
+  }
+
   if (!xContentType || xContentType.trim().toLowerCase() !== 'nosniff') {
     findings.push({
       id: 'missing-nosniff',
