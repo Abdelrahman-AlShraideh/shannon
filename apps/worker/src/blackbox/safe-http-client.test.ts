@@ -380,6 +380,97 @@ describe('Safe HTTP Client', () => {
     assert.equal(calls, 1);
   });
 
+  it('replays only unexpired cookies matching the HTTPS origin and request path', async () => {
+    const observed: Array<{ url: string; cookie?: string }> = [];
+    const client = createSafeHttpClient(async target => {
+      observed.push({ url: target.url.toString(), cookie: undefined });
+      if (observed.length === 1) {
+        return {
+          ...response(302, '', { location: '/public' }),
+          url: target.url.toString(),
+        };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    }, resolver);
+
+    const captured: Array<{ url: string; cookie?: string }> = [];
+    const redirectingClient = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      captured.push({ url: target.url.toString(), cookie: headers?.cookie });
+      if (captured.length === 1) {
+        return { ...response(302, '', { location: '/public' }), url: target.url.toString() };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    }, resolver);
+
+    await redirectingClient('https://example.com/account/start', scope, {
+      cookies: [
+        { name: 'path', value: 'account', domain: 'example.com', path: '/account', expires: -1, secure: true },
+        { name: 'domain', value: 'wide', domain: '.example.com', path: '/', expires: -1, secure: true },
+        { name: 'expired', value: 'old', domain: 'example.com', path: '/', expires: 1, secure: true },
+      ],
+    });
+
+    assert.equal(captured[0]?.cookie, 'path=account; domain=wide');
+    assert.equal(captured[1]?.cookie, 'domain=wide');
+    void client;
+    void observed;
+  });
+
+  it('rejects cookie replay over HTTP and blocks state-changing authenticated URLs', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async () => {
+      calls++;
+      return response();
+    }, resolver);
+    const cookies = [{
+      name: 'session',
+      value: 'test-session',
+      domain: 'example.com',
+      path: '/',
+      expires: -1,
+      secure: true,
+    }];
+
+    await assert.rejects(
+      client('http://example.com/', scope, { cookies }),
+      { code: 'AUTH_HEADERS_REQUIRE_HTTPS' },
+    );
+    await assert.rejects(
+      client('https://example.com/logout', scope, { cookies }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 0);
+  });
+
+  it('does not forward Playwright cookies to a different origin after redirect', async () => {
+    const observed: Array<{ url: string; cookie?: string }> = [];
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'other.example'],
+    };
+    const client = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      observed.push({ url: target.url.toString(), cookie: headers?.cookie });
+      if (observed.length === 1) {
+        return { ...response(302, '', { location: 'https://other.example/next' }), url: target.url.toString() };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    }, resolver);
+
+    await client('https://example.com/', multiHostScope, {
+      cookies: [{
+        name: 'session',
+        value: 'test-session',
+        domain: '.example',
+        path: '/',
+        expires: -1,
+        secure: true,
+      }],
+    });
+
+    assert.equal(observed[0]?.cookie, 'session=test-session');
+    assert.equal(observed[1]?.cookie, undefined);
+  });
+
   it('rejects unsupported HTTP methods', async () => {
     const client = createSafeHttpClient(
       async () => response(),
