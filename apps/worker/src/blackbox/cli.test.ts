@@ -73,7 +73,7 @@ describe('Blackbox assessment CLI input safety', () => {
       ], { encoding: 'utf8' });
 
       assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /Headers file must be a regular file/);
+      assert.match(result.stderr, /Headers file must be a regular, non-symlink file/);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
