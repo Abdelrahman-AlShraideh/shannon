@@ -9,7 +9,7 @@ Every active HTTP request must pass all of the following checks:
 1. The URL uses HTTP or HTTPS and contains no embedded credentials.
 2. The hostname is explicitly present in `allowedHosts`; wildcard and suffix matching are not supported.
 3. The port is explicitly allowed and not excluded.
-4. The path does not match an excluded path prefix.
+4. The path does not match an excluded path prefix. Exclusion checks normalize encoded separators, repeated decoding layers, backslashes, dot segments, case variants, and common path-parameter suffixes; malformed or excessively encoded paths fail closed.
 5. DNS resolution returns only public IP addresses. Mixed public/private answers are rejected.
 6. The HTTP transport pins the connection to an address returned by validation, preventing a second DNS lookup from silently changing the destination.
 7. Redirects are handled manually. Each destination is checked against the same scope and DNS policy before another request is sent.
