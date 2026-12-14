@@ -40,7 +40,7 @@ function completion(content: string): Response {
 describe('OpenAI-compatible AI triage', () => {
   it('sends redacted metadata only and validates cited evidence URLs', async () => {
     let requestBody = '';
-    let redirectMode: RequestRedirect | undefined;
+    let redirectMode: string | undefined;
     const options: OpenAiCompatibleTriageOptions = {
       apiKey: 'test-api-key',
       model: 'test-model',
