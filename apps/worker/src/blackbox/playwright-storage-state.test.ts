@@ -53,6 +53,10 @@ describe('Playwright storage-state cookie parsing', () => {
         await chmod(filePath, 0o600);
       }
 
+      const oversizedPath = path.join(directory, 'oversized.json');
+      await writeFile(oversizedPath, 'x'.repeat(1_000_001), { mode: 0o600 });
+      await assert.rejects(loadPlaywrightCookies(oversizedPath), /no larger than 1 MB/);
+
       await symlink(filePath, linkPath);
       await assert.rejects(loadPlaywrightCookies(linkPath), /regular file/);
     } finally {
