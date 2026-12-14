@@ -3,6 +3,7 @@ import { validateTargetUrl } from './scope.js';
 import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 import { analyzeAllowedMethods } from './http-methods.js';
+import { analyzeTransportSecurity } from './transport-security.js';
 
 export interface CrawlOptions {
   readonly maxPages?: number;
@@ -289,6 +290,7 @@ export async function crawlTarget(
           ...analyzeSecurityHeaders(response.headers, {
             isHttps: new URL(response.url).protocol === 'https:',
           }),
+          ...analyzeTransportSecurity(item.url, response.url),
           ...methodFindings,
         ],
       });
@@ -327,6 +329,7 @@ export async function crawlTarget(
         ...analyzeSecurityHeaders(response.headers, {
           isHttps: new URL(response.url).protocol === 'https:',
         }),
+        ...analyzeTransportSecurity(item.url, response.url, references),
         ...methodFindings,
       ],
     });
