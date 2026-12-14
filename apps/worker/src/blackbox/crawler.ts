@@ -119,9 +119,15 @@ export function extractJavaScriptReferences(script: string, baseUrl: string): Di
   for (const match of script.matchAll(apiPattern)) {
     add(resolveReference(match[2], baseUrl, 'api-reference'));
   }
-  for (const match of script.matchAll(/\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1/giu)) {
+  const fetchPattern = /\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1(?:\s*,\s*([^)]{1,1000}))?/giu;
+  for (const match of script.matchAll(fetchPattern)) {
     const raw = match[2] ?? '';
-    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', 'GET'));
+    const optionsText = match[3];
+    const methodMatch = optionsText
+      ? /\bmethod\s*:\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1/iu.exec(optionsText)
+      : undefined;
+    const method = optionsText === undefined ? 'GET' : methodMatch?.[2]?.toUpperCase();
+    add(resolveReference(raw, baseUrl, 'api-reference', method));
   }
   for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
     const raw = match[3] ?? '';
