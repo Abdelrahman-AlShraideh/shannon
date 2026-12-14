@@ -47,3 +47,12 @@ export {
   type HeaderFinding,
   type HeaderFindingSeverity,
 } from './security-headers.js';
+
+export {
+  createBlackboxReport,
+  renderMarkdownReport,
+  renderSarifReport,
+  type BlackboxReport,
+  type BlackboxReportFinding,
+  type SarifLog,
+} from './report.js';
