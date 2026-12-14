@@ -85,6 +85,23 @@ pnpm blackbox --url https://staging.example.com \
 
 Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. When auth headers are configured, common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
 
+## Reuse Playwright authentication cookies
+
+The standalone CLI can replay the cookie portion of a Playwright `storageState` file created during an authorized login:
+
+```bash
+chmod 600 ./auth-state.json
+pnpm blackbox --url https://staging.example.com \\
+  --scope ./my-scope.json \\
+  --confirm-authorized \\
+  --storage-state-file ./auth-state.json \\
+  --out ./blackbox-auth-results
+```
+
+The loader rejects symlinks, non-regular files, files larger than 1 MB, and POSIX files with group/other permissions. Only the Playwright `cookies` array is consumed; `origins` and localStorage are intentionally ignored. Cookie name/value/domain/path/expiry/secure attributes are checked, and matching cookies are recalculated for every request and redirect. Cookie replay is restricted to the original HTTPS origin; cookies are never forwarded to another origin. The existing authenticated-crawl protections against common state-changing paths remain enabled. Do not combine this option with a `Cookie` header in `--headers-file`.
+
+This is HTTP cookie replay, not browser automation: it does not execute JavaScript, restore localStorage, or reproduce browser-only session behavior. If the application stores its authentication token only in localStorage or requires browser interaction, use Shannon's existing browser-driven authentication workflow instead.
+
 ## Optional AI triage
 
 AI triage is opt-in and uses an OpenAI-compatible Chat Completions endpoint. Configure:
