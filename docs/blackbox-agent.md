@@ -160,6 +160,29 @@ pnpm blackbox --url https://staging.example.com \
 
 **Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward the local authenticated-crawl headers or their values to ARTEX. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
 
+## Persistent finding lifecycle
+
+Each assessment imports deterministic observations into a local JSON findings store. The default path is `./blackbox-findings.json`; override it with `--findings-store <path>`. The store is separate from per-run reports, so an observation can retain its first-seen date, last-seen date, analyst disposition, and note across later runs.
+
+List the current store:
+
+```bash
+pnpm blackbox findings list --store ./blackbox-findings.json
+```
+
+Update one finding after human review (copy its 64-character ID from the list output):
+
+```bash
+pnpm blackbox findings set --store ./blackbox-findings.json \\
+  --id FINDING_ID \\
+  --status confirmed \\
+  --note "Confirmed manually on the authorized test environment."
+```
+
+Supported dispositions are `observed`, `needs-review`, `confirmed`, `false-positive`, and `accepted-risk`. Every disposition other than `observed` requires an analyst note. Re-scanning refreshes evidence and last-seen timestamps without silently changing a human disposition. AI-generated hypotheses are not imported into this store and cannot be marked confirmed through AI triage.
+
+The store is local JSON, written with restrictive file permissions and an atomic replacement. Treat it as sensitive assessment data, back it up securely, and do not commit it to source control. It is currently intended for a single local writer; it is not a multi-user database or a distributed findings service.
+
 ## Known limitations before production use
 
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
