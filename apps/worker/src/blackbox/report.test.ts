@@ -17,6 +17,7 @@ const crawl: CrawlResult = {
     contentType: 'text/html',
     title: 'Home',
     links: [],
+    references: [],
     headerFindings: [{
       id: 'missing-csp',
       title: 'Content-Security-Policy header is missing',
