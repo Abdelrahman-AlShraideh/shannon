@@ -1,0 +1,391 @@
+import { describe, it, mock } from 'node:test';
+import http from 'node:http';
+import https from 'node:https';
+import { EventEmitter } from 'node:events';
+import assert from 'node:assert/strict';
+
+import {
+  createSafeHttpClient,
+  SafeHttpError,
+  safeNodeHttpTransport,
+  type SafeHttpTransport,
+} from './safe-http-client.js';
+
+import type { BlackboxScope } from './scope.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['example.com'],
+  excludedHosts: [],
+  allowedPorts: [80, 443],
+  excludedPaths: ['/admin'],
+};
+
+const resolver = async () => [
+  { address: '93.184.216.34', family: 4 },
+];
+
+function response(
+  statusCode = 200,
+  body = 'OK',
+  headers: Record<string, string> = {},
+) {
+  return {
+    url: 'https://example.com/',
+    statusCode,
+    headers,
+    body: Buffer.from(body),
+  };
+}
+
+
+describe('Node HTTP Transport', () => {
+  it('pins HTTP lookup to the validated IP for both lookup modes', async () => {
+    const requestMock = mock.method(http, 'request', ((...args: any[]) => {
+      const options = args[1];
+      const onResponse = args[2];
+      const request = new EventEmitter() as EventEmitter & {
+        setTimeout: (ms: number, callback: () => void) => void;
+        end: () => void;
+        destroy: (error?: Error) => void;
+      };
+
+      request.setTimeout = () => {};
+      request.destroy = error => {
+        if (error) queueMicrotask(() => request.emit('error', error));
+      };
+      request.end = () => {
+        options.lookup('example.com', {}, (error: Error | null, address: string, family: number) => {
+          assert.equal(error, null);
+          assert.equal(address, '93.184.216.34');
+          assert.equal(family, 4);
+        });
+
+        options.lookup('example.com', { all: true }, (error: Error | null, addresses: Array<{address: string; family: number}>) => {
+          assert.equal(error, null);
+          assert.deepEqual(addresses, [{ address: '93.184.216.34', family: 4 }]);
+        });
+
+        const response = new EventEmitter() as EventEmitter & {
+          statusCode: number;
+          headers: Record<string, string>;
+        };
+        response.statusCode = 200;
+        response.headers = {};
+        queueMicrotask(() => {
+          onResponse(response);
+          response.emit('data', Buffer.from('OK'));
+          response.emit('end');
+        });
+      };
+
+      return request;
+    }) as never);
+
+    try {
+      const result = await safeNodeHttpTransport(
+        {
+          url: new URL('http://example.com/'),
+          address: '93.184.216.34',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        new AbortController().signal,
+      );
+
+      assert.equal(result.statusCode, 200);
+      assert.equal(result.body.toString(), 'OK');
+      assert.equal(requestMock.mock.callCount(), 1);
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
+  it('keeps HTTPS certificate verification and hostname SNI enabled', async () => {
+    let capturedOptions: any;
+
+    mock.method(https, 'request', ((...args: any[]) => {
+      capturedOptions = args[1];
+      const onResponse = args[2];
+      const request = new EventEmitter() as EventEmitter & {
+        setTimeout: (ms: number, callback: () => void) => void;
+        end: () => void;
+        destroy: (error?: Error) => void;
+      };
+
+      request.setTimeout = () => {};
+      request.destroy = error => {
+        if (error) queueMicrotask(() => request.emit('error', error));
+      };
+      request.end = () => {
+        const response = new EventEmitter() as EventEmitter & {
+          statusCode: number;
+          headers: Record<string, string>;
+        };
+        response.statusCode = 200;
+        response.headers = {};
+        queueMicrotask(() => {
+          onResponse(response);
+          response.emit('data', Buffer.from('TLS OK'));
+          response.emit('end');
+        });
+      };
+
+      return request;
+    }) as never);
+
+    try {
+      await safeNodeHttpTransport(
+        {
+          url: new URL('https://example.com/'),
+          address: '93.184.216.34',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        new AbortController().signal,
+      );
+
+      assert.equal(capturedOptions.servername, 'example.com');
+      assert.equal(capturedOptions.rejectUnauthorized, true);
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
+  it('destroys the underlying request when the signal is aborted', async () => {
+    let destroyed = false;
+    const controller = new AbortController();
+
+    mock.method(http, 'request', ((..._args: any[]) => {
+      const request = new EventEmitter() as EventEmitter & {
+        setTimeout: (ms: number, callback: () => void) => void;
+        end: () => void;
+        destroy: (error?: Error) => void;
+      };
+
+      request.setTimeout = () => {};
+      request.end = () => {};
+      request.destroy = error => {
+        destroyed = true;
+        if (error) queueMicrotask(() => request.emit('error', error));
+      };
+
+      return request;
+    }) as never);
+
+    try {
+      const pending = safeNodeHttpTransport(
+        {
+          url: new URL('http://example.com/'),
+          address: '93.184.216.34',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        controller.signal,
+      );
+
+      controller.abort(new SafeHttpError('REQUEST_TIMEOUT', 'Test abort'));
+
+      await assert.rejects(pending, { code: 'REQUEST_TIMEOUT' });
+      assert.equal(destroyed, true);
+    } finally {
+      mock.restoreAll();
+    }
+  });
+});
+
+
+describe('Safe HTTP Client', () => {
+  it('rejects unsupported HTTP methods', async () => {
+    const client = createSafeHttpClient(
+      async () => response(),
+      resolver,
+    );
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        method: 'POST' as never,
+      }),
+      (error: Error) =>
+        error instanceof SafeHttpError &&
+        error.code === 'UNSUPPORTED_METHOD',
+    );
+  });
+
+  it('rejects invalid limits', async () => {
+    const client = createSafeHttpClient(
+      async () => response(),
+      resolver,
+    );
+
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 0 }),
+      { code: 'REQUEST_FAILED' },
+    );
+  });
+
+  it('rejects targets outside scope before transport', async () => {
+    let called = false;
+
+    const transport: SafeHttpTransport = async () => {
+      called = true;
+      return response();
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://evil.example/', scope),
+      { code: 'SCOPE_REJECTED' },
+    );
+
+    assert.equal(called, false);
+  });
+
+  it('passes the validated IP to the transport', async () => {
+    let pinnedAddress = '';
+
+    const transport: SafeHttpTransport = async target => {
+      pinnedAddress = target.address;
+      return response();
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+    const result = await client('https://example.com/', scope);
+
+    assert.equal(pinnedAddress, '93.184.216.34');
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.body.toString(), 'OK');
+    assert.equal(result.redirects, 0);
+  });
+
+  it('revalidates redirect destinations before another request', async () => {
+    let calls = 0;
+
+    const transport: SafeHttpTransport = async () => {
+      calls++;
+      return response(302, '', {
+        location: 'https://evil.example/next',
+      });
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope),
+      { code: 'SCOPE_REJECTED' },
+    );
+
+    assert.equal(calls, 1);
+  });
+
+  it('allows an in-scope redirect after revalidation', async () => {
+    let calls = 0;
+
+    const transport: SafeHttpTransport = async target => {
+      calls++;
+
+      if (calls === 1) {
+        return {
+          ...response(302, '', { location: '/next' }),
+          url: target.url.toString(),
+        };
+      }
+
+      return {
+        ...response(200, 'Finished'),
+        url: target.url.toString(),
+      };
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+    const result = await client('https://example.com/', scope);
+
+    assert.equal(calls, 2);
+    assert.equal(result.redirects, 1);
+    assert.equal(result.body.toString(), 'Finished');
+  });
+
+  it('rejects oversized responses', async () => {
+    const transport: SafeHttpTransport = async () =>
+      response(200, '123456789');
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        maxResponseBytes: 4,
+      }),
+      { code: 'RESPONSE_TOO_LARGE' },
+    );
+  });
+
+  it('aborts the transport when the total request deadline expires', async () => {
+    let receivedSignal: AbortSignal | undefined;
+
+    const transport: SafeHttpTransport = async (
+      _target,
+      _method,
+      _timeout,
+      _maxBytes,
+      signal,
+    ) => {
+      receivedSignal = signal;
+
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => reject(signal.reason),
+          { once: true },
+        );
+      });
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 25 }),
+      (error: Error) =>
+        error instanceof SafeHttpError &&
+        error.code === 'REQUEST_TIMEOUT',
+    );
+
+    assert.ok(receivedSignal);
+    assert.equal(receivedSignal.aborted, true);
+  });
+
+  it('propagates transport timeout errors', async () => {
+    const transport: SafeHttpTransport = async () => {
+      throw new SafeHttpError(
+        'REQUEST_TIMEOUT',
+        'Simulated timeout',
+      );
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope),
+      { code: 'REQUEST_TIMEOUT' },
+    );
+  });
+
+  it('rejects redirects containing credentials', async () => {
+    const transport: SafeHttpTransport = async () =>
+      response(302, '', {
+        location: 'https://user:pass@example.com/next',
+      });
+
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope),
+      { code: 'INVALID_REDIRECT' },
+    );
+  });
+});
