@@ -39,6 +39,41 @@ function response(
 
 
 describe('Node HTTP Transport', () => {
+  it('performs a real request through the validated pinned address', async () => {
+    const server = http.createServer((request, response) => {
+      assert.equal(request.method, 'GET');
+      assert.equal(request.url, '/health');
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('pinned local transport OK');
+    });
+
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      throw new Error('Local test server did not expose a TCP address.');
+    }
+
+    try {
+      const result = await safeNodeHttpTransport(
+        {
+          url: new URL(`http://example.com:${address.port}/health`),
+          address: '127.0.0.1',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        new AbortController().signal,
+      );
+
+      assert.equal(result.statusCode, 200);
+      assert.equal(result.body.toString(), 'pinned local transport OK');
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it('pins HTTP lookup to the validated IP for both lookup modes', async () => {
     const requestMock = mock.method(http, 'request', ((...args: any[]) => {
       const options = args[1];
