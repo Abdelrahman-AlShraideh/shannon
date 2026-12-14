@@ -164,6 +164,7 @@ export function createOpenAiCompatibleTriage(
       const evidence = {
         target: redactUrl(crawl.startUrl),
         sitemapUrls: crawl.sitemapUrls.map(redactUrl),
+        robotsDisallowedPaths: crawl.robotsDisallowedPaths,
         pages: crawl.pages.map(page => ({
           url: redactUrl(page.url),
           statusCode: page.statusCode,
