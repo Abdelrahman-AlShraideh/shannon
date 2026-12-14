@@ -1,6 +1,6 @@
 import type { BlackboxScope } from './scope.js';
 import { validateTargetUrl } from './scope.js';
-import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
+import { safeHttpRequest, type SafeHttpCookie, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 import { analyzeAllowedMethods } from './http-methods.js';
 import { analyzeTransportSecurity } from './transport-security.js';
@@ -15,6 +15,7 @@ export interface CrawlOptions {
   readonly discoverSitemaps?: boolean;
   readonly discoverScripts?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly cookies?: readonly SafeHttpCookie[];
 }
 
 export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
@@ -258,6 +259,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     discoverSitemaps: options.discoverSitemaps ?? false,
     discoverScripts: options.discoverScripts ?? false,
     headers: options.headers ?? {},
+    cookies: options.cookies ?? [],
   };
 
   if (
@@ -274,6 +276,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     typeof normalized.discoverSitemaps !== 'boolean' ||
     typeof normalized.discoverScripts !== 'boolean' ||
     normalized.headers === null || typeof normalized.headers !== 'object' || Array.isArray(normalized.headers) ||
+    !Array.isArray(normalized.cookies) || normalized.cookies.length > 1000 ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
     normalized.maxResponseBytes > 10_000_000
@@ -300,13 +303,15 @@ export async function crawlTarget(
     throw new Error(`Crawl start URL rejected by scope: ${startDecision.code}`);
   }
 
-  const hasAuthHeaders = Object.keys(limits.headers).length > 0;
+  const hasCredentials = Object.keys(limits.headers).length > 0 || limits.cookies.length > 0;
   const startOrigin = new URL(startDecision.normalizedUrl).origin;
-  const hasAuthHeadersForUrl = (rawUrl: string): boolean =>
-    hasAuthHeaders && new URL(rawUrl).origin === startOrigin;
+  const hasCredentialsForUrl = (rawUrl: string): boolean =>
+    hasCredentials && new URL(rawUrl).origin === startOrigin;
   const headersForUrl = (rawUrl: string): Readonly<Record<string, string>> =>
-    hasAuthHeadersForUrl(rawUrl) ? limits.headers : {};
-  if (hasAuthHeadersForUrl(startDecision.normalizedUrl) && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
+    hasCredentialsForUrl(rawUrl) ? limits.headers : {};
+  const cookiesForUrl = (rawUrl: string): readonly SafeHttpCookie[] =>
+    hasCredentialsForUrl(rawUrl) ? limits.cookies : [];
+  if (hasCredentialsForUrl(startDecision.normalizedUrl) && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
     throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
   }
 
@@ -330,7 +335,8 @@ export async function crawlTarget(
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
         maxRedirects: 2,
-        headers: limits.headers,
+        headers: headersForUrl(robotsUrl),
+        cookies: cookiesForUrl(robotsUrl),
       });
       const robotsText = robotsResponse.body.toString('utf8');
       for (const match of robotsText.matchAll(/^\s*disallow\s*:\s*(\/[^\s]*)\s*$/gimu)) {
@@ -369,6 +375,7 @@ export async function crawlTarget(
           maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
           maxRedirects: 2,
           headers: headersForUrl(sitemapDecision.normalizedUrl),
+          cookies: cookiesForUrl(sitemapDecision.normalizedUrl),
         });
         const xml = sitemapResponse.body.toString('utf8');
         const locations = [...xml.matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc\s*>/giu)]
@@ -382,7 +389,7 @@ export async function crawlTarget(
             if (!decision.allowed) continue;
             const url = decision.normalizedUrl;
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
-            if (hasAuthHeadersForUrl(url) && isPotentiallyStateChangingUrl(url)) continue;
+            if (hasCredentialsForUrl(url) && isPotentiallyStateChangingUrl(url)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
             if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
@@ -419,6 +426,7 @@ export async function crawlTarget(
         maxResponseBytes: limits.maxResponseBytes,
         maxRedirects: 3,
         headers: headersForUrl(item.url),
+          cookies: cookiesForUrl(item.url),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -511,6 +519,7 @@ export async function crawlTarget(
             maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
             maxRedirects: 2,
             headers: headersForUrl(scriptReference.url),
+          cookies: cookiesForUrl(scriptReference.url),
           });
           const scriptContentType = getHeaderValue(scriptResponse.headers, 'content-type').toLowerCase();
           const finalUrl = new URL(scriptResponse.url);
