@@ -110,6 +110,7 @@ describe('OpenAI-compatible AI triage', () => {
     const sensitiveCrawl: CrawlResult = {
       ...crawl,
       startUrl: 'https://example.com/reset/super-secret-reset-token',
+      robotsDisallowedPaths: ['/reset/robots-private-token'],
       pages: [{
         ...crawl.pages[0]!,
         url: 'https://example.com/magic-link/private-login-token',
@@ -131,6 +132,7 @@ describe('OpenAI-compatible AI triage', () => {
     assert.ok(!requestBody.includes('super-secret-reset-token'));
     assert.ok(!requestBody.includes('private-login-token'));
     assert.ok(!requestBody.includes('private-session-value'));
+    assert.ok(!requestBody.includes('robots-private-token'));
     assert.ok(requestBody.includes('[REDACTED]'));
   });
 
