@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 
 import type { SafeHttpCookie } from './safe-http-client.js';
 
@@ -42,7 +42,7 @@ export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpC
   const flags = process.platform === 'win32'
     ? 'r'
     : constants.O_RDONLY | constants.O_NOFOLLOW;
-  let handle;
+  let handle: FileHandle;
   try {
     handle = await open(filePath, flags);
   } catch {
