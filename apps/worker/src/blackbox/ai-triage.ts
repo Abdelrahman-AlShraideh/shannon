@@ -57,6 +57,12 @@ function isChoice(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+const SENSITIVE_PATH_MARKERS = new Set([
+  'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
+  'magic-link', 'verify', 'verification', 'token', 'access-token',
+  'refresh-token', 'session-token',
+]);
+
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -65,9 +71,40 @@ function redactUrl(rawUrl: string): string {
         url.searchParams.set(key, '[REDACTED]');
       }
     }
+    const segments = url.pathname.split('/');
+    for (let index = 1; index < segments.length; index++) {
+      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+        segments[index] = '[REDACTED]';
+      }
+    }
+    url.pathname = segments.join('/');
     return url.toString();
   } catch {
     return rawUrl;
+  }
+}
+
+async function readLimitedResponseText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error('AI triage response exceeded the 1 MB limit.');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -225,7 +262,13 @@ export function createOpenAiCompatibleTriage(
         throw new Error(`AI triage provider returned HTTP ${response.status}.`);
       }
 
-      const payload: unknown = await response.json();
+      const responseText = await readLimitedResponseText(response, 1_000_000);
+      let payload: unknown;
+      try {
+        payload = JSON.parse(responseText) as unknown;
+      } catch {
+        throw new Error('AI triage provider returned malformed JSON.');
+      }
       if (!isRecord(payload) || !Array.isArray(payload.choices) || !isRecord(payload.choices[0])) {
         throw new Error('AI triage provider returned an invalid completion response.');
       }
