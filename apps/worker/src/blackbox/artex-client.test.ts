@@ -102,8 +102,8 @@ describe('ARTEX integration', () => {
     assert.equal(scopeBody.value, '198.51.100.20');
   });
 
-  it('rejects remote plaintext ARTEX endpoints', () => {
-    assert.throws(() => createArtexCoverageTask({
+  it('rejects remote plaintext ARTEX endpoints', async () => {
+    await assert.rejects(createArtexCoverageTask({
       baseUrl: 'http://artex.example.net',
       token: 'token',
     }, {
