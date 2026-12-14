@@ -62,6 +62,18 @@ describe('HTML link extraction', () => {
     ]);
   });
 
+  it('passively inventories query parameter names on navigation and API references', () => {
+    const references = extractHtmlReferences(
+      '<a href="/search?q=shannon&page=2">Search</a><script>fetch("/api/users?limit=10&sort=name")</script>',
+      'https://example.com/',
+    );
+
+    assert.deepEqual(references, [
+      { url: 'https://example.com/search?q=shannon&page=2', kind: 'navigation', parameters: ['page', 'q'] },
+      { url: 'https://example.com/api/users?limit=10&sort=name', kind: 'api-reference', method: 'GET', parameters: ['limit', 'sort'] },
+    ]);
+  });
+
   it('records forms, scripts, and API route references without submitting or fetching them', () => {
     const references = extractHtmlReferences(
       '<form action="/search" method="post"><input name="q"><input name="page" type="number"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
