@@ -157,6 +157,41 @@ describe('Scope-aware crawler', () => {
     assert.deepEqual(result.robotsDisallowedPaths, ['/private']);
   });
 
+  it('does not fetch sitemap URLs when max depth is zero', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/robots.txt')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'text/plain' },
+          body: Buffer.from('Sitemap: /sitemap.xml'),
+          redirects: 0,
+        };
+      }
+      if (url.endsWith('/sitemap.xml')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/xml' },
+          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url></urlset>'),
+          redirects: 0,
+        };
+      }
+      return htmlResponse(url, '<title>Home</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 0,
+      discoverSitemaps: true,
+    }, request);
+
+    assert.ok(result.sitemapUrls.includes('https://example.com/public'));
+    assert.ok(!requested.includes('https://example.com/public'));
+  });
+
   it('honors page and depth limits', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async (url) => {
