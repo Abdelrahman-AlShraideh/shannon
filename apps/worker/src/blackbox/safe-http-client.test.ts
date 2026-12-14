@@ -255,7 +255,7 @@ describe('Safe HTTP Client', () => {
     );
     await assert.rejects(
       client('https://example.com/', scope, {
-        headers: { cookie: 'session=one\\r\\nX-Evil: yes' },
+        headers: { cookie: 'session=one\r\nX-Evil: yes' },
       }),
       { code: 'INVALID_AUTH_HEADERS' },
     );
