@@ -22,6 +22,7 @@ export interface BlackboxReport {
   readonly pages: CrawlResult['pages'];
   readonly failures: CrawlResult['failures'];
   readonly aiTriage?: AiTriageResult;
+  readonly aiTriageError?: string;
 }
 
 export interface SarifLog {
@@ -104,6 +105,7 @@ export function createBlackboxReport(
   crawl: CrawlResult,
   generatedAt = new Date().toISOString(),
   aiTriage?: AiTriageResult,
+  aiTriageError?: string,
 ): BlackboxReport {
   const pages = crawl.pages.map(page => ({
     ...page,
@@ -143,6 +145,7 @@ export function createBlackboxReport(
     pages,
     failures,
     ...(aiTriage !== undefined && { aiTriage }),
+    ...(aiTriageError !== undefined && { aiTriageError }),
   };
 }
 
@@ -182,7 +185,9 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   }
 
   lines.push('## AI Triage Hypotheses', '');
-  if (!report.aiTriage || report.aiTriage.hypotheses.length === 0) {
+  if (report.aiTriageError !== undefined) {
+    lines.push(`AI triage failed: ${markdownInline(report.aiTriageError)}`, '');
+  } else if (!report.aiTriage || report.aiTriage.hypotheses.length === 0) {
     lines.push('No AI hypotheses were generated.', '');
   } else {
     lines.push(
