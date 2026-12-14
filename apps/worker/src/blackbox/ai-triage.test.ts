@@ -24,6 +24,7 @@ const crawl: CrawlResult = {
   }],
   failures: [],
   discoveredUrls: [],
+  sitemapUrls: [],
 };
 
 function completion(content: string): Response {
