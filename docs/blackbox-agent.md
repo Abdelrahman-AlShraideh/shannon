@@ -128,7 +128,7 @@ The blackbox test workflow builds the worker, runs the compiled `node:test` suit
 ## Run the blackbox test suite
 
 ```bash
-pnpm --filter @shannon/worker run test:blackbox
+pnpm test:blackbox
 pnpm --filter @shannon/worker run check
 ```
 
