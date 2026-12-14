@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
-import type { BlackboxScope } from './scope.js';
+import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import { createOpenAiCompatibleTriage } from './ai-triage.js';
 
 interface CliOptions {
@@ -150,6 +150,10 @@ async function main(): Promise<void> {
   }
 
   const scope = rawScope as BlackboxScope;
+  const scopeDecision = validateTargetUrl(options.url, scope);
+  if (!scopeDecision.allowed) {
+    throw new Error(`Target rejected by scope policy: ${scopeDecision.code}`);
+  }
   await mkdir(path.dirname(options.outputPath), { recursive: true });
   await mkdir(options.outputPath, { mode: 0o700 });
   const aiTriageProvider = options.aiTriage
