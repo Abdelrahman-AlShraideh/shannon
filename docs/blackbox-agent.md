@@ -107,7 +107,7 @@ pnpm --filter @shannon/worker run check
 
 The test script compiles the worker and runs every compiled blackbox `node:test` suite.
 
-## Known limitations before CLI integration
+## Known limitations before production use
 
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
