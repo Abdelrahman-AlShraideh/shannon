@@ -40,12 +40,14 @@ function completion(content: string): Response {
 describe('OpenAI-compatible AI triage', () => {
   it('sends redacted metadata only and validates cited evidence URLs', async () => {
     let requestBody = '';
+    let redirectMode: RequestRedirect | undefined;
     const options: OpenAiCompatibleTriageOptions = {
       apiKey: 'test-api-key',
       model: 'test-model',
     };
     const provider = createOpenAiCompatibleTriage(options, async (_input, init) => {
       requestBody = String(init?.body ?? '');
+      redirectMode = init?.redirect;
       return completion(JSON.stringify({
         hypotheses: [{
           title: 'Review API authorization boundaries',
@@ -64,6 +66,7 @@ describe('OpenAI-compatible AI triage', () => {
     assert.ok(!requestBody.includes('supersecret'));
     assert.ok(!requestBody.includes('anothersecret'));
     assert.ok(requestBody.includes('REDACTED'));
+    assert.equal(redirectMode, 'error');
     assert.equal(result.hypotheses.length, 1);
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
