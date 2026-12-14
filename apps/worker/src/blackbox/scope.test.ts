@@ -48,6 +48,31 @@ describe('Blackbox Scope Validation', () => {
     });
   });
 
+  it('bounds scope policy collections and path sizes', () => {
+    const oversizedHosts: BlackboxScope = {
+      ...scope,
+      allowedHosts: Array.from({ length: 101 }, () => 'example.com'),
+    };
+    const oversizedPaths: BlackboxScope = {
+      ...scope,
+      excludedPaths: ['/'.concat('x'.repeat(4096))],
+    };
+
+    assert.deepEqual(validateTargetUrl('https://example.com/', oversizedHosts), {
+      allowed: false,
+      code: 'INVALID_POLICY',
+    });
+    assert.deepEqual(validateTargetUrl('https://example.com/', oversizedPaths), {
+      allowed: false,
+      code: 'INVALID_POLICY',
+    });
+  });
+
+  it('rejects excessively long target URLs before parsing', () => {
+    const result = validateTargetUrl(`https://example.com/${'a'.repeat(8192)}`, scope);
+    assert.deepEqual(result, { allowed: false, code: 'INVALID_URL' });
+  });
+
   it('rejects wildcard hosts in policy', () => {
     const invalidScope = {
       ...scope,
