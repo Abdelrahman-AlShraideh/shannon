@@ -16,7 +16,7 @@ const report: BlackboxReport = {
   schemaVersion: '1.0',
   target: 'https://example.com/',
   generatedAt: '2026-12-15T00:00:00.000Z',
-  summary: { pagesVisited: 1, requestFailures: 0, observations: 1, endpointReferences: 0, aiHypotheses: 1, sitemapDiscovered: 0, robotsHints: 0 },
+  summary: { pagesVisited: 1, requestFailures: 0, observations: 1, endpointReferences: 0, parameterNames: 0, aiHypotheses: 1, sitemapDiscovered: 0, robotsHints: 0 },
   findings: [{
     id: 'missing-csp', title: 'Content-Security-Policy header is missing', severity: 'medium',
     evidence: 'No CSP header was observed.', recommendation: 'Deploy a restrictive CSP.',
