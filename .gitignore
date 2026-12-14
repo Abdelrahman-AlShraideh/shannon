@@ -5,3 +5,5 @@ credentials/
 dist/
 repos/
 .turbo/
+blackbox-results/
+my-scope.json
