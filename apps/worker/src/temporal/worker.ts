@@ -73,6 +73,7 @@ import {
   restoreGitCheckpoint,
   runAuthExploitAgent,
   runAuthenticationValidation,
+  runBlackboxAssessmentActivity,
   runAuthVulnAgent,
   runAuthzExploitAgent,
   runAuthzVulnAgent,
@@ -272,7 +273,8 @@ function showUsage(): void {
   console.log('  --output <path>        Stable mounted path for final customer report copies');
   console.log('  --pipeline-testing     Use minimal prompts for fast testing');
   console.log('  --validate-auth        Validate authentication only, then stop');
-  console.log('  --validate-model       Validate the AI model only, then stop\n');
+  console.log('  --validate-model       Validate the AI model only, then stop');
+  console.log('  --blackbox             Run scoped passive Blackbox discovery after browser authentication\n');
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
