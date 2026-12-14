@@ -109,7 +109,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
   const references = new Map<string, DiscoveredReference>();
   const baseTag = /<base\b[^>]*>/iu.exec(html)?.[0];
   const effectiveBaseUrl = baseTag
-    ? resolveReference(readAttribute(baseTag, 'href'), effectiveBaseUrl, 'navigation')?.url ?? baseUrl
+    ? resolveReference(readAttribute(baseTag, 'href'), baseUrl, 'navigation')?.url ?? baseUrl
     : baseUrl;
 
   const add = (reference: DiscoveredReference | undefined): void => {
@@ -128,7 +128,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
     const reference = resolveReference(
       readAttribute(tag, 'action') ?? effectiveBaseUrl,
-      baseUrl,
+      effectiveBaseUrl,
       'form',
       method,
     );
@@ -151,7 +151,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
 
   const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
   for (const match of html.matchAll(apiPattern)) {
-    add(resolveReference(match[2], baseUrl, 'api-reference'));
+    add(resolveReference(match[2], effectiveBaseUrl, 'api-reference'));
   }
 
   return [...references.values()];
