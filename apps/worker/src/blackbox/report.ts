@@ -1,6 +1,7 @@
 import type { CrawlResult } from './crawler.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
 import type { AiTriageResult } from './ai-triage.js';
+import { analyzeParameterInventory, type ParameterInventoryEntry } from './parameter-analysis.js';
 
 export interface BlackboxReportFinding extends HeaderFinding {
   readonly url: string;
@@ -24,6 +25,7 @@ export interface BlackboxReport {
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
   readonly failures: CrawlResult['failures'];
+  readonly parameterInventory: readonly ParameterInventoryEntry[];
   readonly sitemapUrls: readonly string[];
   readonly robotsDisallowedPaths: readonly string[];
   readonly aiTriage?: AiTriageResult;
@@ -197,6 +199,7 @@ export function createBlackboxReport(
     findings,
     pages,
     failures,
+    parameterInventory: analyzeParameterInventory(crawl),
     sitemapUrls: crawl.sitemapUrls.map(redactUrl),
     robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
@@ -291,6 +294,19 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
+  }
+
+  lines.push('', '## Passive Parameter Inventory', '');
+  lines.push('Parameter names are heuristically categorized for analyst review. This is inventory only, not evidence of a vulnerability; no parameter values are stored.', '');
+  if (report.parameterInventory.length === 0) {
+    lines.push('No parameter names were discovered.', '');
+  } else {
+    lines.push('| Parameter | Category | Occurrences | References |');
+    lines.push('| --- | --- | ---: | ---: |');
+    for (const parameter of report.parameterInventory) {
+      lines.push(`| ${markdownCell(parameter.name)} | ${parameter.category} | ${parameter.occurrences} | ${parameter.referenceCount} |`);
+    }
+    lines.push('');
   }
 
   lines.push('', '## Robots.txt Disallow Hints', '');
