@@ -50,8 +50,7 @@ cp configs/blackbox-scope.example.json ./my-scope.json
 Run the bounded assessment:
 
 ```bash
-pnpm --filter @shannon/worker run blackbox -- \
-  --url https://staging.example.com \
+pnpm blackbox --url https://staging.example.com \
   --scope ./my-scope.json \
   --max-pages 25 \
   --max-depth 2 \
