@@ -64,7 +64,7 @@ function normalizeExtractedValue(value: string): string {
  * are recorded for inventory but never submitted or fetched automatically.
  */
 function readAttribute(tag: string, attribute: string): string | undefined {
-  const pattern = new RegExp(`\\\\b${attribute}\\\\s*=\\\\s*(?:"([^"]*)"|'([^']*)'|([^\\\\s>]+))`, 'iu');
+  const pattern = new RegExp(`\\b${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'iu');
   const match = pattern.exec(tag);
   const value = match?.[1] ?? match?.[2] ?? match?.[3];
   return value === undefined ? undefined : normalizeExtractedValue(value);
@@ -104,22 +104,22 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     references.set(key, reference);
   };
 
-  for (const match of html.matchAll(/<a\\b[^>]*>/giu)) {
+  for (const match of html.matchAll(/<a\b[^>]*>/giu)) {
     const tag = match[0];
     add(resolveReference(readAttribute(tag, 'href'), baseUrl, 'navigation'));
   }
 
-  for (const match of html.matchAll(/<form\\b[^>]*>/giu)) {
+  for (const match of html.matchAll(/<form\b[^>]*>/giu)) {
     const tag = match[0];
     const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
     add(resolveReference(readAttribute(tag, 'action') ?? baseUrl, baseUrl, 'form', method));
   }
 
-  for (const match of html.matchAll(/<script\\b[^>]*>/giu)) {
+  for (const match of html.matchAll(/<script\b[^>]*>/giu)) {
     add(resolveReference(readAttribute(match[0], 'src'), baseUrl, 'script'));
   }
 
-  const apiPattern = /(["'])(\\/(?:api(?:\\/|$)|graphql(?:\\/|$)|rest(?:\\/|$)|v\\d+\\/)[^"'\\s<>]*)\\1/giu;
+  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
   for (const match of html.matchAll(apiPattern)) {
     add(resolveReference(match[2], baseUrl, 'api-reference'));
   }
