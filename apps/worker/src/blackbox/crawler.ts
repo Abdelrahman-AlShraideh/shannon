@@ -18,6 +18,7 @@ export interface DiscoveredReference {
   readonly url: string;
   readonly kind: DiscoveredReferenceKind;
   readonly method?: string;
+  readonly parameters?: readonly string[];
 }
 
 export interface CrawledPage {
@@ -112,10 +113,26 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     add(resolveReference(readAttribute(tag, 'href'), baseUrl, 'navigation'));
   }
 
-  for (const match of html.matchAll(/<form\b[^>]*>/giu)) {
-    const tag = match[0];
+  for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form\s*>/giu)) {
+    const tag = `<form ${match[1] ?? ''}>`;
     const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
-    add(resolveReference(readAttribute(tag, 'action') ?? baseUrl, baseUrl, 'form', method));
+    const reference = resolveReference(
+      readAttribute(tag, 'action') ?? baseUrl,
+      baseUrl,
+      'form',
+      method,
+    );
+    if (!reference) continue;
+
+    const parameters = new Set<string>();
+    for (const field of (match[2] ?? '').matchAll(/<(?:input|select|textarea)\b[^>]*>/giu)) {
+      const name = readAttribute(field[0], 'name');
+      if (name) parameters.add(name);
+    }
+    add({
+      ...reference,
+      ...(parameters.size > 0 && { parameters: [...parameters].sort() }),
+    });
   }
 
   for (const match of html.matchAll(/<script\b[^>]*>/giu)) {
