@@ -12,7 +12,8 @@
     "clean": "turbo run clean",
     "temporal:worker": "node apps/worker/dist/temporal/worker.js",
     "temporal:start": "node apps/worker/dist/temporal/worker.js",
-    "blackbox": "node apps/worker/dist/blackbox/cli.js"
+    "blackbox": "node apps/worker/dist/blackbox/cli.js",
+    "test:blackbox": "pnpm --filter @shannon/worker run test:blackbox"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
