@@ -124,6 +124,22 @@ export function createOpenAiCompatibleTriage(
   fetcher: FetchLike = fetch,
 ): AiTriageProvider {
   const baseUrl = (options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/u, '');
+  let parsedBaseUrl: URL;
+  try {
+    parsedBaseUrl = new URL(baseUrl);
+  } catch {
+    throw new Error('AI triage base URL must be a valid absolute URL.');
+  }
+  const isLoopbackHttp = parsedBaseUrl.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(parsedBaseUrl.hostname);
+  if (
+    (parsedBaseUrl.protocol !== 'https:' && !isLoopbackHttp) ||
+    parsedBaseUrl.username || parsedBaseUrl.password ||
+    parsedBaseUrl.search || parsedBaseUrl.hash
+  ) {
+    throw new Error('AI triage base URL must use HTTPS, or loopback HTTP for a local model, and contain no credentials/query/fragment.');
+  }
+
   const timeoutMs = options.timeoutMs ?? 30_000;
 
   if (!options.apiKey.trim() || !options.model.trim()) {
