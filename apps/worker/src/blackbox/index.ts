@@ -26,6 +26,7 @@ export {
   type SafeHttpOptions,
   type SafeHttpResponse,
   type SafeHttpTarget,
+  type SafeHttpCookie,
   type SafeHttpTransport,
   type SafeHttpTransportResponse,
   type SafeResolver,
@@ -96,6 +97,11 @@ export {
   type ArtexTaskInput,
   type ArtexTaskResult,
 } from './artex-client.js';
+
+export {
+  loadPlaywrightCookies,
+  parsePlaywrightStorageState,
+} from './playwright-storage-state.js';
 
 export {
   loadFindingStore,
