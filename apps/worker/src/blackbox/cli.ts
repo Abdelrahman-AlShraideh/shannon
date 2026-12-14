@@ -8,6 +8,7 @@ import type { BlackboxScope } from './scope.js';
 
 interface CliOptions {
   readonly url: string;
+  readonly authorized: true;
   readonly scopePath: string;
   readonly outputPath: string;
   readonly maxPages: number;
@@ -25,6 +26,7 @@ Usage:
 Required:
   --url <url>                  Starting URL
   --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
+  --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
   --out <path>                 Output directory (default: ./blackbox-results)
@@ -67,9 +69,16 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes',
   ]);
+  const authorizationFlag = '--confirm-authorized';
+  let authorized = false;
 
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
+    if (flag === authorizationFlag) {
+      if (authorized) throw new Error('Option --confirm-authorized was supplied more than once');
+      authorized = true;
+      continue;
+    }
     if (!flag || !allowed.has(flag)) throw new Error(`Unknown option: ${flag ?? ''}`);
     const value = argv[i + 1];
     if (!value || value.startsWith('--')) throw new Error(`Option ${flag} requires a value`);
@@ -82,6 +91,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   const scopePath = values.get('--scope');
   if (!url) throw new Error('--url is required');
   if (!scopePath) throw new Error('--scope is required');
+  if (!authorized) throw new Error('You must pass --confirm-authorized after confirming you own the target or have written permission to test it.');
 
   let parsedUrl: URL;
   try {
@@ -95,6 +105,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
 
   return {
     url,
+    authorized: true,
     scopePath: path.resolve(scopePath),
     outputPath: path.resolve(values.get('--out') ?? './blackbox-results'),
     maxPages: parsePositiveInteger(values.get('--max-pages'), 25, '--max-pages'),
