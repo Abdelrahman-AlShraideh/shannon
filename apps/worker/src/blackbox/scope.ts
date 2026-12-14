@@ -102,19 +102,77 @@ function validatePolicy(scope: BlackboxScope): boolean {
   return true;
 }
 
+function canonicalizePath(pathname: string): string {
+  const normalizedSeparators = pathname.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/');
+  const trailingSlash = normalizedSeparators.endsWith('/');
+  const segments: string[] = [];
+
+  for (const segment of normalizedSeparators.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+
+  const result = `/${segments.join('/')}`;
+  return trailingSlash && result !== '/' ? `${result}/` : result;
+}
+
+/**
+ * Build path variants across a few decoding layers. Different reverse proxies
+ * and application servers disagree about when percent-encoded separators and
+ * dot segments are decoded. Exclusions must match every plausible form.
+ */
+function pathVariants(pathname: string): string[] | null {
+  const variants = new Set<string>();
+  let current = pathname;
+
+  for (let depth = 0; depth < 4; depth++) {
+    variants.add(canonicalizePath(current));
+
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+
+    if (decoded === current) return [...variants];
+    current = decoded;
+  }
+
+  // Still encoded after the bounded decoding passes: fail closed.
+  if (/%[0-9a-f]{2}/iu.test(current)) return null;
+  variants.add(canonicalizePath(current));
+  return [...variants];
+}
+
+function pathMatchesPrefix(pathname: string, prefix: string): boolean {
+  const candidate = pathname.toLowerCase();
+  const normalizedPrefix = canonicalizePath(prefix).replace(/\/+$/u, '').toLowerCase();
+  return candidate === normalizedPrefix ||
+    candidate.startsWith(normalizedPrefix === '/' ? '/' : `${normalizedPrefix}/`) ||
+    candidate.startsWith(`${normalizedPrefix};`);
+}
+
 function pathIsExcluded(
   pathname: string,
   excludedPaths: readonly string[]
 ): boolean {
-  return excludedPaths.some((prefix) => {
-    const normalized = prefix.length > 1
-      ? prefix.replace(/\/+$/u, '')
-      : prefix;
+  const candidates = pathVariants(pathname);
+  // Malformed or unusually deeply encoded paths are not safe to request.
+  if (candidates === null) return true;
 
-    return pathname === normalized ||
-      pathname.startsWith(
-        normalized === '/' ? '/' : `${normalized}/`
-      );
+  return excludedPaths.some((prefix) => {
+    const prefixCandidates = pathVariants(prefix);
+    if (prefixCandidates === null) return true;
+    return candidates.some(candidate =>
+      prefixCandidates.some(normalizedPrefix =>
+        pathMatchesPrefix(candidate, normalizedPrefix)
+      )
+    );
   });
 }
 
