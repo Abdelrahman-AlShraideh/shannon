@@ -34,7 +34,10 @@ export function analyzeTransportSecurity(
   if (final.protocol === 'https:') {
     const insecureScripts = references
       .filter(reference => reference.kind === 'script' && reference.url.startsWith('http:'))
-      .map(reference => reference.url);
+      .map(reference => {
+        const url = new URL(reference.url);
+        return `${url.origin}${url.pathname}`;
+      });
     if (insecureScripts.length > 0) {
       findings.push({
         id: 'mixed-content-script-reference',
