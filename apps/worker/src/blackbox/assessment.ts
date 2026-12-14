@@ -48,6 +48,7 @@ export async function runBlackboxAssessment(
       maxResponseBytes: options.maxResponseBytes,
     }),
     ...(options.probeOptions !== undefined && { probeOptions: options.probeOptions }),
+    ...(options.discoverSitemaps !== undefined && { discoverSitemaps: options.discoverSitemaps }),
   };
 
   const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
