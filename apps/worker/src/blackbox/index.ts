@@ -95,3 +95,14 @@ export {
   type ArtexTaskInput,
   type ArtexTaskResult,
 } from './artex-client.js';
+
+export {
+  loadFindingStore,
+  syncFindingStore,
+  setFindingDisposition,
+  FindingStoreError,
+  type FindingDisposition,
+  type FindingStore,
+  type FindingStoreSyncResult,
+  type StoredFinding,
+} from './findings-store.js';
