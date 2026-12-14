@@ -125,7 +125,7 @@ describe('Scope-aware crawler', () => {
       allowedHosts: ['example.com', 'api.example.com'],
     };
     const request: SafeRequest = async (url, _scope, options) => {
-      requested.push({ url, headers: options?.headers });
+      requested.push({ url, headers: options?.headers ?? {} });
       return htmlResponse(url, url.endsWith('/') ? '<a href="https://api.example.com/profile">API</a>' : '<title>API</title>');
     };
 
