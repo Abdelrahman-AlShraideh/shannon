@@ -16,9 +16,9 @@ describe('HTTP Allow method inventory', () => {
       allow: 'GET, PUT, DELETE, TRACE, CONNECT',
     });
 
-    assert.deepEqual(result.methods, ['CONNECT', 'DELETE', 'GET', 'TRACE', 'PUT']);
+    assert.deepEqual(result.methods, ['CONNECT', 'DELETE', 'GET', 'PUT', 'TRACE']);
     assert.equal(result.findings[0]?.severity, 'info');
-    assert.match(result.findings[0]?.evidence ?? '', /PUT, DELETE, TRACE, CONNECT/);
+    assert.match(result.findings[0]?.evidence ?? '', /CONNECT, DELETE, PUT, TRACE/);
     assert.match(result.findings[0]?.recommendation ?? '', /does not prove/);
   });
 
