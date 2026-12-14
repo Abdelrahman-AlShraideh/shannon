@@ -111,6 +111,7 @@ export interface PipelineInput {
   exploit?: boolean; // false skips the exploitation phase
   authOnly?: boolean; // true stops the run after auth validation (no pentest, no report)
   validateModel?: boolean; // true stops the run after the preflight model checks (no pentest, no report)
+  blackboxAssessment?: boolean; // run an additional scoped passive Blackbox assessment after browser authentication
   maxConcurrency?: number;
   agentTimeoutMs?: number;
 }
