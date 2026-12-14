@@ -55,6 +55,27 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /https:\/\/example\.com\//);
   });
 
+  it('redacts sensitive parameter names in the endpoint inventory', () => {
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        references: [{
+          url: 'https://example.com/search?api_key=secret',
+          kind: 'navigation',
+          parameters: ['api_key', 'page', 'session_id'],
+        }],
+      }],
+    };
+    const report = createBlackboxReport(sensitiveCrawl);
+    const serialized = JSON.stringify(report);
+
+    assert.ok(!serialized.includes('"api_key"'));
+    assert.ok(!serialized.includes('"session_id"'));
+    assert.ok(serialized.includes('"[REDACTED]"'));
+    assert.ok(serialized.includes('"page"'));
+  });
+
   it('redacts token-like path segments as well as query parameters', () => {
     const sensitiveCrawl: CrawlResult = {
       ...crawl,
