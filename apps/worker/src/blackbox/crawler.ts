@@ -455,7 +455,7 @@ export async function crawlTarget(
 }
 )[0] ?? '';
     if (!prefix) return false;
-    const normalized = prefix.length > 1 ? prefix.replace(/\\/+$/u, '') : prefix;
+    const normalized = prefix.length > 1 ? prefix.replace(/\/+$/u, '') : prefix;
     return pathname === normalized ||
       pathname.startsWith(normalized === '/' ? '/' : `${normalized}/`);
   });
