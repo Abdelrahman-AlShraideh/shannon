@@ -241,6 +241,7 @@ export function createOpenAiCompatibleTriage(
 
       const response = await fetcher(`${baseUrl}/chat/completions`, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           authorization: `Bearer ${options.apiKey.trim()}`,
           'content-type': 'application/json',
