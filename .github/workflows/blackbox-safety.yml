@@ -44,5 +44,8 @@ jobs:
       - name: Run blackbox unit tests
         run: node --test apps/worker/dist/blackbox/*.test.js
 
+      - name: Smoke-test blackbox CLI help
+        run: node apps/worker/dist/blackbox/cli.js --help
+
       - name: Type-check worker
         run: pnpm --filter @shannon/worker run check
