@@ -14,6 +14,7 @@ interface CliOptions {
   readonly maxDepth: number;
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
+  readonly probeOptions: boolean;
 }
 
 function printHelp(): void {
@@ -33,6 +34,7 @@ Options:
   --max-depth <number>         Maximum link depth (default: 2, max: 5)
   --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
+  --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
@@ -64,6 +66,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   if (argv.includes('--help') || argv.includes('-h')) return null;
 
   const values = new Map<string, string>();
+  let probeOptions = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes',
@@ -73,6 +76,11 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
 
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
+    if (flag && booleanFlags.has(flag)) {
+      if (probeOptions) throw new Error('Option --probe-options was supplied more than once');
+      probeOptions = true;
+      continue;
+    }
     if (flag === authorizationFlag) {
       if (authorized) throw new Error('Option --confirm-authorized was supplied more than once');
       authorized = true;
@@ -114,6 +122,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       1_000_000,
       '--max-response-bytes',
     ),
+    probeOptions,
   };
 }
 
@@ -135,6 +144,7 @@ async function main(): Promise<void> {
     maxDepth: options.maxDepth,
     timeoutMs: options.timeoutMs,
     maxResponseBytes: options.maxResponseBytes,
+    probeOptions: options.probeOptions,
   });
 
   await mkdir(path.dirname(options.outputPath), { recursive: true });
