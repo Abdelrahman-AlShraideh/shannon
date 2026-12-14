@@ -5,3 +5,8 @@ credentials/
 dist/
 repos/
 .turbo/
+
+# Local Blackbox assessment credentials and generated reports
+blackbox-headers.json
+blackbox-results/
+blackbox-auth-results/
