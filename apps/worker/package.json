@@ -38,7 +38,8 @@
     "build": "tsc",
     "check": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "blackbox": "node dist/blackbox/cli.js"
+    "blackbox": "node dist/blackbox/cli.js",
+    "test:blackbox": "pnpm run build && node --test dist/blackbox/*.test.js"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^1.5.0",
