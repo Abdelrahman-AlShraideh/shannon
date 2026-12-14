@@ -201,6 +201,66 @@ describe('Node HTTP Transport', () => {
 
 
 describe('Safe HTTP Client', () => {
+  it('forwards auth headers only to the original HTTPS origin', async () => {
+    const observed: Array<{ url: string; headers: Readonly<Record<string, string>> | undefined }> = [];
+    const transport: SafeHttpTransport = async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      observed.push({ url: target.url.toString(), headers });
+      if (observed.length === 1) {
+        return {
+          ...response(302, '', { location: 'https://other.example/next' }),
+          url: target.url.toString(),
+        };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    };
+    const client = createSafeHttpClient(transport, resolver);
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'other.example'],
+    };
+
+    await client('https://example.com/', multiHostScope, {
+      headers: { Authorization: 'Bearer test-token' },
+    });
+
+    assert.equal(observed[0]?.headers?.authorization, 'Bearer test-token');
+    assert.deepEqual(observed[1]?.headers, {});
+  });
+
+  it('rejects authentication headers on HTTP targets before transport', async () => {
+    let called = false;
+    const transport: SafeHttpTransport = async () => {
+      called = true;
+      return response();
+    };
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('http://example.com/', scope, {
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      { code: 'AUTH_HEADERS_REQUIRE_HTTPS' },
+    );
+    assert.equal(called, false);
+  });
+
+  it('rejects unsupported or malformed authentication headers', async () => {
+    const client = createSafeHttpClient(async () => response(), resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { 'x-custom-header': 'value' },
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { cookie: 'session=one\\r\\nX-Evil: yes' },
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+  });
+
   it('rejects unsupported HTTP methods', async () => {
     const client = createSafeHttpClient(
       async () => response(),
