@@ -154,6 +154,24 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     add(resolveReference(match[2], effectiveBaseUrl, 'api-reference'));
   }
 
+  // Inspect inline JavaScript as text only. Never execute scripts or submit requests.
+  // Capture common SPA/API call sites while skipping dynamic template expressions.
+  for (const scriptMatch of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)) {
+    const script = scriptMatch[1] ?? '';
+    for (const match of script.matchAll(/\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1/giu)) {
+      const raw = match[2] ?? '';
+      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', 'GET'));
+    }
+    for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
+      const raw = match[3] ?? '';
+      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
+    }
+    for (const match of script.matchAll(/\.open\s*\(\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*(['"])([^'"\r\n]+)\3/giu)) {
+      const raw = match[4] ?? '';
+      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', (match[2] ?? 'GET').toUpperCase()));
+    }
+  }
+
   return [...references.values()];
 }
 
