@@ -1,0 +1,15 @@
+{
+  "allowedHosts": [
+    "staging.example.com",
+    "api.staging.example.com"
+  ],
+  "excludedHosts": [],
+  "allowedPorts": [
+    443
+  ],
+  "excludedPorts": [],
+  "excludedPaths": [
+    "/logout",
+    "/admin/delete"
+  ]
+}
