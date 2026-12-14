@@ -113,3 +113,10 @@ export {
   type FindingStoreSyncResult,
   type StoredFinding,
 } from './findings-store.js';
+
+export {
+  analyzeParameterInventory,
+  classifyParameterName,
+  type ParameterCategory,
+  type ParameterInventoryEntry,
+} from './parameter-analysis.js';
