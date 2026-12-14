@@ -66,7 +66,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `network-safety.ts`: public-IP validation for IPv4/IPv6 and fail-closed DNS checks.
 - `target-validator.ts`: combines scope and network validation.
 - `safe-http-client.ts`: pinned HTTP(S) requests, bounded response bodies, redirect revalidation, and total operation deadline.
-- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only; it does not submit forms, execute JavaScript, or load page assets.
+- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions, script URLs, and common API route references as passive inventory; it does not submit forms, execute JavaScript, or fetch script assets.
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP, framing, MIME sniffing, referrer policy, and permissions policy. These are hardening observations, not proof of exploitation.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
 - `assessment.ts`: orchestrates the supported bounded crawl, passive header analysis, and report rendering.
