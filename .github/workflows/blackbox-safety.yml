@@ -1,0 +1,51 @@
+name: Blackbox Safety Checks
+
+on:
+  push:
+    branches:
+      - agent/safe-http-client-hardening
+      - bug-bounty-mvp
+  pull_request:
+    paths:
+      - "apps/worker/src/blackbox/**"
+      - ".github/workflows/blackbox-safety.yml"
+      - "apps/worker/package.json"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blackbox-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build worker
+        run: pnpm --filter @shannon/worker run build
+
+      - name: Run blackbox unit tests
+        run: node --test apps/worker/dist/blackbox/*.test.js
+
+      - name: Smoke-test blackbox CLI help
+        run: node apps/worker/dist/blackbox/cli.js --help
+
+      - name: Type-check worker
+        run: pnpm --filter @shannon/worker run check

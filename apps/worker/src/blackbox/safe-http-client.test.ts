@@ -102,6 +102,55 @@ describe('Node HTTP Transport', () => {
     }
   });
 
+  it('adds approved authentication headers to the Node request', async () => {
+    let capturedHeaders: Record<string, string> | undefined;
+
+    mock.method(https, 'request', ((...args: any[]) => {
+      capturedHeaders = args[1].headers;
+      const onResponse = args[2];
+      const request = new EventEmitter() as EventEmitter & {
+        setTimeout: (ms: number, callback: () => void) => void;
+        end: () => void;
+        destroy: (error?: Error) => void;
+      };
+      request.setTimeout = () => {};
+      request.destroy = error => {
+        if (error) queueMicrotask(() => request.emit('error', error));
+      };
+      request.end = () => {
+        const response = new EventEmitter() as EventEmitter & {
+          statusCode: number;
+          headers: Record<string, string>;
+        };
+        response.statusCode = 200;
+        response.headers = {};
+        queueMicrotask(() => {
+          onResponse(response);
+          response.emit('end');
+        });
+      };
+      return request;
+    }) as never);
+
+    try {
+      await safeNodeHttpTransport(
+        {
+          url: new URL('https://example.com/'),
+          address: '93.184.216.34',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        new AbortController().signal,
+        { authorization: 'Bearer test-token' },
+      );
+      assert.equal(capturedHeaders?.authorization, 'Bearer test-token');
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
   it('keeps HTTPS certificate verification and hostname SNI enabled', async () => {
     let capturedOptions: any;
 
@@ -201,6 +250,101 @@ describe('Node HTTP Transport', () => {
 
 
 describe('Safe HTTP Client', () => {
+  it('forwards auth headers only to the original HTTPS origin', async () => {
+    const observed: Array<{ url: string; headers: Readonly<Record<string, string>> | undefined }> = [];
+    const transport: SafeHttpTransport = async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      observed.push({ url: target.url.toString(), headers });
+      if (observed.length === 1) {
+        return {
+          ...response(302, '', { location: 'https://other.example/next' }),
+          url: target.url.toString(),
+        };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    };
+    const client = createSafeHttpClient(transport, resolver);
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'other.example'],
+    };
+
+    await client('https://example.com/', multiHostScope, {
+      headers: { Authorization: 'Bearer test-token' },
+    });
+
+    assert.equal(observed[0]?.headers?.authorization, 'Bearer test-token');
+    assert.deepEqual(observed[1]?.headers, {});
+  });
+
+  it('rejects authentication headers on HTTP targets before transport', async () => {
+    let called = false;
+    const transport: SafeHttpTransport = async () => {
+      called = true;
+      return response();
+    };
+    const client = createSafeHttpClient(transport, resolver);
+
+    await assert.rejects(
+      client('http://example.com/', scope, {
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      { code: 'AUTH_HEADERS_REQUIRE_HTTPS' },
+    );
+    assert.equal(called, false);
+  });
+
+  it('rejects unsupported or malformed authentication headers', async () => {
+    const client = createSafeHttpClient(async () => response(), resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { 'x-custom-header': 'value' },
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { cookie: 'session=one\r\nX-Evil: yes' },
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+  });
+
+  it('blocks state-changing starting URLs when auth headers are configured', async () => {
+    let called = false;
+    const client = createSafeHttpClient(async () => {
+      called = true;
+      return response();
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/logout', scope, {
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(called, false);
+  });
+
+  it('blocks redirects to state-changing URLs during authenticated requests', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: '/logout' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { cookie: 'session=test' },
+      }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 1);
+  });
+
   it('rejects unsupported HTTP methods', async () => {
     const client = createSafeHttpClient(
       async () => response(),
@@ -225,6 +369,14 @@ describe('Safe HTTP Client', () => {
 
     await assert.rejects(
       client('https://example.com/', scope, { timeoutMs: 0 }),
+      { code: 'REQUEST_FAILED' },
+    );
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 120_001 }),
+      { code: 'REQUEST_FAILED' },
+    );
+    await assert.rejects(
+      client('https://example.com/', scope, { maxResponseBytes: 10_000_001 }),
       { code: 'REQUEST_FAILED' },
     );
   });
@@ -387,5 +539,55 @@ describe('Safe HTTP Client', () => {
       client('https://example.com/', scope),
       { code: 'INVALID_REDIRECT' },
     );
+  });
+
+  it('applies the total deadline to DNS validation and never sends after DNS times out', async () => {
+    let transportCalled = false;
+    const slowResolver = async () => new Promise<Array<{address: string; family: number}>>(() => {});
+    const transport: SafeHttpTransport = async () => {
+      transportCalled = true;
+      return response();
+    };
+
+    const client = createSafeHttpClient(transport, slowResolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 25 }),
+      { code: 'REQUEST_TIMEOUT' },
+    );
+
+    assert.equal(transportCalled, false);
+  });
+
+  it('shares one time budget across redirects instead of resetting the timeout', async () => {
+    const budgets: number[] = [];
+    let calls = 0;
+    const transport: SafeHttpTransport = async (target, _method, timeout) => {
+      budgets.push(timeout);
+      calls++;
+
+      if (calls === 1) {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return {
+          ...response(302, '', { location: '/next' }),
+          url: target.url.toString(),
+        };
+      }
+
+      return {
+        ...response(200, 'Done'),
+        url: target.url.toString(),
+      };
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+    const result = await client('https://example.com/', scope, {
+      timeoutMs: 500,
+    });
+
+    assert.equal(result.statusCode, 200);
+    assert.equal(calls, 2);
+    assert.equal(budgets.length, 2);
+    assert.ok(budgets[1]! < budgets[0]! - 10);
   });
 });
