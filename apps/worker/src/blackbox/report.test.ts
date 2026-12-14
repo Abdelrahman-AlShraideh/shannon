@@ -1,0 +1,61 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createBlackboxReport,
+  renderMarkdownReport,
+  renderSarifReport,
+} from './report.js';
+import type { CrawlResult } from './crawler.js';
+
+const crawl: CrawlResult = {
+  startUrl: 'https://example.com/',
+  pages: [{
+    url: 'https://example.com/',
+    statusCode: 200,
+    depth: 0,
+    contentType: 'text/html',
+    title: 'Home',
+    links: [],
+    headerFindings: [{
+      id: 'missing-csp',
+      title: 'Content-Security-Policy header is missing',
+      severity: 'medium',
+      evidence: 'No CSP header.',
+      recommendation: 'Deploy a restrictive CSP.',
+    }],
+  }],
+  failures: [],
+  discoveredUrls: [],
+};
+
+describe('Blackbox report generation', () => {
+  it('creates a deterministic report summary when timestamp is supplied', () => {
+    const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z');
+
+    assert.equal(report.generatedAt, '2026-12-15T00:00:00.000Z');
+    assert.equal(report.summary.pagesVisited, 1);
+    assert.equal(report.summary.observations, 1);
+    assert.equal(report.findings[0]?.status, 'observed');
+  });
+
+  it('renders Markdown with an explicit non-exploitability caveat', () => {
+    const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
+
+    assert.match(markdown, /not proof of exploitability/);
+    assert.match(markdown, /Content-Security-Policy header is missing/);
+    assert.match(markdown, /https:\/\/example\.com\//);
+  });
+
+  it('renders a SARIF 2.1.0 log with stable rule identifiers and locations', () => {
+    const sarif = renderSarifReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
+
+    assert.equal(sarif.version, '2.1.0');
+    assert.equal(sarif.runs[0].tool.driver.rules[0]?.id, 'missing-csp');
+    assert.equal(sarif.runs[0].results[0]?.ruleId, 'missing-csp');
+    assert.equal(
+      sarif.runs[0].results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
+      'https://example.com/',
+    );
+  });
+});
