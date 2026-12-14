@@ -1,0 +1,40 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { runBlackboxAssessment } from './assessment.js';
+import type { SafeRequest } from './crawler.js';
+
+describe('Blackbox assessment orchestration', () => {
+  it('runs the bounded crawl and returns Markdown plus SARIF deliverables', async () => {
+    const request: SafeRequest = async url => ({
+      url,
+      statusCode: 200,
+      headers: {
+        'content-type': 'text/html',
+        'strict-transport-security': 'max-age=31536000',
+        'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'strict-origin-when-cross-origin',
+        'permissions-policy': 'camera=()',
+      },
+      body: Buffer.from('<title>Authorized Test</title>'),
+      redirects: 0,
+    });
+
+    const result = await runBlackboxAssessment(
+      'https://example.com/',
+      {
+        allowedHosts: ['example.com'],
+        allowedPorts: [443],
+      },
+      { generatedAt: '2026-12-15T00:00:00.000Z' },
+      request,
+    );
+
+    assert.equal(result.crawl.pages.length, 1);
+    assert.equal(result.report.summary.pagesVisited, 1);
+    assert.equal(result.report.generatedAt, '2026-12-15T00:00:00.000Z');
+    assert.match(result.markdown, /Blackbox Security Assessment/);
+    assert.equal(result.sarif.version, '2.1.0');
+  });
+});
