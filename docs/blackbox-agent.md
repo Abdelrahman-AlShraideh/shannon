@@ -57,7 +57,7 @@ pnpm blackbox --url https://staging.example.com \
   --max-depth 2 \
   --probe-options \
   --discover-sitemaps \
-  --discover-scripts \\
+  --discover-scripts \
   --out ./blackbox-results
 ```
 
