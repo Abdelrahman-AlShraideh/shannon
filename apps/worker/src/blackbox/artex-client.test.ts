@@ -75,6 +75,7 @@ describe('ARTEX integration', () => {
     assert.equal(taskBody.target_gate, true);
     assert.equal(taskBody.task_mode, 'coverage');
     assert.equal(taskBody.coverage_profile, 'web_api');
+    assert.ok(String(taskBody.goal).includes('https://api.example.com/v1/users'));
     assert.equal('intercept_rules' in taskBody, false);
 
     const scopeBody = JSON.parse(String(calls[2]?.init.body)) as Record<string, unknown>;
