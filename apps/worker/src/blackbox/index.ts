@@ -69,3 +69,14 @@ export {
 export {
   analyzeAllowedMethods,
 } from './http-methods.js';
+
+export {
+  createOpenAiCompatibleTriage,
+  type AiHypothesis,
+  type AiHypothesisCategory,
+  type AiHypothesisConfidence,
+  type AiHypothesisSeverity,
+  type AiTriageProvider,
+  type AiTriageResult,
+  type OpenAiCompatibleTriageOptions,
+} from './ai-triage.js';
