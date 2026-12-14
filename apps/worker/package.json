@@ -31,12 +31,14 @@
     "./ai/reconciliation/labels": "./dist/ai/reconciliation/labels.js",
     "./ai/reconciliation/submit-validation": "./dist/ai/reconciliation/submit-validation.js",
     "./ai/reconciliation/refs": "./dist/ai/reconciliation/refs.js",
-    "./config": "./dist/config-parser.js"
+    "./config": "./dist/config-parser.js",
+    "./blackbox": "./dist/blackbox/index.js"
   },
   "scripts": {
     "build": "tsc",
     "check": "tsc --noEmit",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "blackbox": "node dist/blackbox/cli.js"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "^1.5.0",
