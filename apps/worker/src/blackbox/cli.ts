@@ -274,8 +274,8 @@ async function main(): Promise<void> {
   if (result.aiTriageError) {
     process.stderr.write(`AI triage failed; deterministic reports were preserved: ${result.aiTriageError}\n`);
   }
-  if (result.report.summary.requestFailures > 0) process.exitCode = 2;
-  else if (result.aiTriageError) process.exitCode = 3;
+  if (result.report.summary.requestFailures > 0 && process.exitCode !== 4) process.exitCode = 2;
+  else if (result.aiTriageError && process.exitCode === undefined) process.exitCode = 3;
 }
 
 main().catch(error => {
