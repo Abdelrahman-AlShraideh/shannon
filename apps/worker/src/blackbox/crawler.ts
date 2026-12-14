@@ -13,6 +13,7 @@ export interface CrawlOptions {
   readonly maxResponseBytes?: number;
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
+  readonly discoverScripts?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -101,6 +102,38 @@ function resolveReference(
   }
 }
 
+
+/** Parse common static JavaScript API call sites without evaluating the source. */
+export function extractJavaScriptReferences(script: string, baseUrl: string): DiscoveredReference[] {
+  const references = new Map<string, DiscoveredReference>();
+  const add = (reference: DiscoveredReference | undefined): void => {
+    if (!reference) return;
+    const key = \`$reference.kind}:\${$reference.method ?? ''}:\${$reference.url}\`;
+    if (reference.kind === 'api-reference' && reference.method !== undefined) {
+      references.delete(\`$reference.kind}::\${$reference.url}\`);
+    }
+    references.set(key, reference);
+  };
+
+  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
+  for (const match of script.matchAll(apiPattern)) {
+    add(resolveReference(match[2], baseUrl, 'api-reference'));
+  }
+  for (const match of script.matchAll(/\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1/giu)) {
+    const raw = match[2] ?? '';
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', 'GET'));
+  }
+  for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
+    const raw = match[3] ?? '';
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
+  }
+  for (const match of script.matchAll(/\.open\s*\(\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*(['"])([^'"\r\n]+)\3/giu)) {
+    const raw = match[4] ?? '';
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[2] ?? 'GET').toUpperCase()));
+  }
+  return [...references.values()];
+}
+
 /**
  * Extract a passive endpoint/resource inventory. Only navigation links are followed;
  * form actions and script/API references are recorded but never submitted or fetched here.
@@ -152,26 +185,9 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     add(resolveReference(readAttribute(match[0], 'src'), effectiveBaseUrl, 'script'));
   }
 
-  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
-  for (const match of html.matchAll(apiPattern)) {
-    add(resolveReference(match[2], effectiveBaseUrl, 'api-reference'));
-  }
-
-  // Inspect inline JavaScript as text only. Never execute scripts or submit requests.
-  // Capture common SPA/API call sites while skipping dynamic template expressions.
   for (const scriptMatch of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)) {
-    const script = scriptMatch[1] ?? '';
-    for (const match of script.matchAll(/\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1/giu)) {
-      const raw = match[2] ?? '';
-      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', 'GET'));
-    }
-    for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
-      const raw = match[3] ?? '';
-      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
-    }
-    for (const match of script.matchAll(/\.open\s*\(\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*(['"])([^'"\r\n]+)\3/giu)) {
-      const raw = match[4] ?? '';
-      if (!raw.includes('$' + '{')) add(resolveReference(raw, effectiveBaseUrl, 'api-reference', (match[2] ?? 'GET').toUpperCase()));
+    for (const reference of extractJavaScriptReferences(scriptMatch[1] ?? '', effectiveBaseUrl)) {
+      add(reference);
     }
   }
 
@@ -232,6 +248,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
+    discoverScripts: options.discoverScripts ?? false,
     headers: options.headers ?? {},
   };
 
@@ -247,6 +264,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     normalized.timeoutMs > 120_000 ||
     typeof normalized.probeOptions !== 'boolean' ||
     typeof normalized.discoverSitemaps !== 'boolean' ||
+    typeof normalized.discoverScripts !== 'boolean' ||
     normalized.headers === null || typeof normalized.headers !== 'object' || Array.isArray(normalized.headers) ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
