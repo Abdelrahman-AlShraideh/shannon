@@ -58,7 +58,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-results
 ```
 
-The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
+The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. The CLI refuses to reuse an existing output directory. Report URLs redact common sensitive query parameter values (for example tokens, passwords, API keys, session identifiers, and auth codes). This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
 
 ## Current module capabilities
 
