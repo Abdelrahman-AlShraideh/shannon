@@ -1,6 +1,7 @@
 import type { BlackboxScope, ScopeDecision } from './scope.js';
 import { validateTargetUrl } from './scope.js';
 import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
+import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 
 export interface CrawlOptions {
   readonly maxPages?: number;
@@ -16,6 +17,7 @@ export interface CrawledPage {
   readonly contentType: string;
   readonly title?: string;
   readonly links: readonly string[];
+  readonly headerFindings: readonly HeaderFinding[];
 }
 
 export interface CrawlFailure {
@@ -174,6 +176,9 @@ export async function crawlTarget(
         depth: item.depth,
         contentType,
         links: [],
+        headerFindings: analyzeSecurityHeaders(response.headers, {
+          isHttps: new URL(response.url).protocol === 'https:',
+        }),
       });
       continue;
     }
@@ -196,6 +201,9 @@ export async function crawlTarget(
       contentType,
       ...(title !== undefined && { title }),
       links: uniqueLinks,
+      headerFindings: analyzeSecurityHeaders(response.headers, {
+        isHttps: new URL(response.url).protocol === 'https:',
+      }),
     });
 
     for (const link of uniqueLinks) {
