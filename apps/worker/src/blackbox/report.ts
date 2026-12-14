@@ -60,7 +60,7 @@ export interface SarifLog {
   }];
 }
 
-const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code)/iu;
+const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
 
 function redactUrl(rawUrl: string): string {
   try {
