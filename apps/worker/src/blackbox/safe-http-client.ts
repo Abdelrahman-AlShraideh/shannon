@@ -34,7 +34,8 @@ export type SafeHttpErrorCode =
   | 'REQUEST_TIMEOUT'
   | 'REQUEST_FAILED'
   | 'INVALID_AUTH_HEADERS'
-  | 'AUTH_HEADERS_REQUIRE_HTTPS';
+  | 'AUTH_HEADERS_REQUIRE_HTTPS'
+  | 'STATE_CHANGING_URL_BLOCKED';
 
 export class SafeHttpError extends Error {
   constructor(
@@ -233,6 +234,14 @@ const requestOnce: SafeHttpTransport = (
 
 export const safeNodeHttpTransport = requestOnce;
 
+function isPotentiallyStateChangingUrl(url: URL): boolean {
+  const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
+  if (riskySegment.test(url.pathname)) return true;
+  for (const [key, value] of url.searchParams) {
+    if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+  }
+  return false;
+}
 function normalizeAuthHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
   if (headers === undefined) return {};
   if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) {
@@ -369,6 +378,9 @@ export function createSafeHttpClient(
 
         if (initialOrigin === undefined) {
           initialOrigin = target.url.origin;
+          if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(target.url)) {
+            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Authenticated request to a potentially state-changing URL was blocked.');
+          }
           if (Object.keys(authHeaders).length > 0 && target.url.protocol !== 'https:') {
             throw new SafeHttpError('AUTH_HEADERS_REQUIRE_HTTPS', 'Authentication headers may only be sent to an HTTPS target.');
           }
@@ -431,6 +443,10 @@ export function createSafeHttpClient(
             'INVALID_REDIRECT',
             'Redirect destination is not allowed.',
           );
+        }
+
+        if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(nextUrl)) {
+          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked during authenticated request.');
         }
 
         currentUrl = nextUrl.toString();
