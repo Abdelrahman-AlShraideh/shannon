@@ -8,7 +8,6 @@ import type { BlackboxScope } from './scope.js';
 
 interface CliOptions {
   readonly url: string;
-  readonly authorized: true;
   readonly scopePath: string;
   readonly outputPath: string;
   readonly maxPages: number;
@@ -105,7 +104,6 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
 
   return {
     url,
-    authorized: true,
     scopePath: path.resolve(scopePath),
     outputPath: path.resolve(values.get('--out') ?? './blackbox-results'),
     maxPages: parsePositiveInteger(values.get('--max-pages'), 25, '--max-pages'),
