@@ -50,7 +50,10 @@ export function analyzeTransportSecurity(
 
     const insecureForms = references
       .filter(reference => reference.kind === 'form' && reference.url.startsWith('http:'))
-      .map(reference => reference.url);
+      .map(reference => {
+        const url = new URL(reference.url);
+        return `${url.origin}${url.pathname}`;
+      });
     if (insecureForms.length > 0) {
       findings.push({
         id: 'insecure-http-form-action',
