@@ -21,7 +21,7 @@ export interface ArtexTaskInput {
 export interface ArtexTaskResult {
   readonly taskId: string;
   readonly scopeId: number;
-  readonly scopeKind: 'subdomain' | 'ip';
+  readonly scopeKind: 'subdomain';
   readonly targetHost: string;
   readonly turbo: false;
   readonly targetGate: true;
@@ -94,6 +94,7 @@ export async function createArtexCoverageTask(
   }
   const target = new URL(validation.url);
   const targetHost = validation.hostname;
+  const targetPort = target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80;
   const scopeKind = 'subdomain' as const;
   const timeoutSeconds = input.timeoutSeconds ?? 3600;
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 60 || timeoutSeconds > 86_400) {
@@ -137,7 +138,7 @@ export async function createArtexCoverageTask(
 
   const goal = [
     `Perform an authorized, non-destructive web/API security assessment of ${target.origin}.`,
-    `The operator-approved target host is ${targetHost}. Stay within this host and do not test sibling domains, unrelated IPs, or other organizations.`,
+    `The operator-approved target host is ${targetHost} on port ${targetPort}. Test only this exact host and port; do not probe child subdomains, sibling domains, alternate ports, unrelated IPs, or other organizations, even if the egress layer can technically reach them.`,
     'Do not perform denial-of-service, destructive state changes, credential stuffing, brute force, or data exfiltration. Prefer non-destructive verification and require approval for actions that may affect data or availability.',
     'Report reproducible evidence, confidence, impact, and remediation. Distinguish verified vulnerabilities from hypotheses and configuration observations.',
     '',
