@@ -457,6 +457,37 @@ describe('Safe HTTP Client', () => {
     assert.equal(observed[1]?.cookie, undefined);
   });
 
+  it('rejects malformed and oversized Playwright cookie headers', async () => {
+    const client = createSafeHttpClient(async () => response(), resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        cookies: [{
+          name: 'bad;name',
+          value: 'value',
+          domain: 'example.com',
+          path: '/',
+          expires: -1,
+          secure: true,
+        }],
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+
+    const largeCookies = Array.from({ length: 3 }, (_, index) => ({
+      name: `session${index}`,
+      value: 'x'.repeat(4096),
+      domain: 'example.com',
+      path: '/',
+      expires: -1,
+      secure: true,
+    }));
+    await assert.rejects(
+      client('https://example.com/', scope, { cookies: largeCookies }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+  });
+
   it('rejects unsupported HTTP methods', async () => {
     const client = createSafeHttpClient(
       async () => response(),
