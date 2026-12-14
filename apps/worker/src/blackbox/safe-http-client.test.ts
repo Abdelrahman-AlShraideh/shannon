@@ -432,12 +432,12 @@ describe('Safe HTTP Client', () => {
     const observed: Array<{ url: string; cookie?: string }> = [];
     const multiHostScope: BlackboxScope = {
       ...scope,
-      allowedHosts: ['example.com', 'other.example'],
+      allowedHosts: ['example.com', 'other.example.com'],
     };
     const client = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
       observed.push({ url: target.url.toString(), cookie: headers?.cookie });
       if (observed.length === 1) {
-        return { ...response(302, '', { location: 'https://other.example/next' }), url: target.url.toString() };
+        return { ...response(302, '', { location: 'https://other.example.com/next' }), url: target.url.toString() };
       }
       return { ...response(200, 'OK'), url: target.url.toString() };
     }, resolver);
