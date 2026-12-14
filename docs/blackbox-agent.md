@@ -41,6 +41,7 @@ Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
 - `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only; it does not submit forms, execute JavaScript, or load page assets.
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP, framing, MIME sniffing, referrer policy, and permissions policy. These are hardening observations, not proof of exploitation.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
+- `assessment.ts`: orchestrates the supported bounded crawl, passive header analysis, and report rendering.
 - `index.ts`: exports the module surface.
 
 ## Crawler limits
