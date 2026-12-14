@@ -92,10 +92,12 @@ function resolveReference(
     const url = new URL(raw, baseUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
     url.hash = '';
+    const parameters = [...new Set([...url.searchParams.keys()])].sort();
     return {
       url: url.toString(),
       kind,
       ...(method !== undefined && { method }),
+      ...(parameters.length > 0 && { parameters }),
     };
   } catch {
     return undefined;
@@ -176,7 +178,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     );
     if (!reference) continue;
 
-    const parameters = new Set<string>();
+    const parameters = new Set<string>(reference.parameters ?? []);
     for (const field of (match[2] ?? '').matchAll(/<(?:input|select|textarea)\b[^>]*>/giu)) {
       const name = readAttribute(field[0], 'name');
       if (name) parameters.add(name);
