@@ -35,6 +35,28 @@ export function analyzeSecurityHeaders(
   const referrerPolicy = headerValue(headers, 'referrer-policy');
   const permissionsPolicy = headerValue(headers, 'permissions-policy');
   const hsts = headerValue(headers, 'strict-transport-security');
+  const corsOrigin = headerValue(headers, 'access-control-allow-origin').trim();
+  const corsCredentials = headerValue(headers, 'access-control-allow-credentials').trim().toLowerCase() === 'true';
+
+  if (corsOrigin === '*') {
+    findings.push({
+      id: 'cors-wildcard-origin',
+      title: 'CORS allows requests from any origin',
+      severity: corsCredentials ? 'info' : 'low',
+      evidence: corsCredentials
+        ? 'Access-Control-Allow-Origin is * and Access-Control-Allow-Credentials is true. Browsers reject credentialed CORS responses with a wildcard origin, so this combination is not proof of credential exposure.'
+        : 'Access-Control-Allow-Origin is set to *; this permits browser access to non-credentialed responses from arbitrary origins.',
+      recommendation: 'If the response contains non-public data, allow only explicitly trusted origins and verify the policy with a browser-based test.',
+    });
+  } else if (corsOrigin.toLowerCase() === 'null') {
+    findings.push({
+      id: 'cors-null-origin-allowed',
+      title: 'CORS explicitly allows the null origin',
+      severity: 'low',
+      evidence: 'Access-Control-Allow-Origin is set to null. Sandboxed documents and some local contexts can serialize their origin as null.',
+      recommendation: 'Avoid allowing the null origin unless a documented integration requires it; validate the behavior with the intended browser clients.',
+    });
+  }
 
   if (options.isHttps && !hsts) {
     findings.push({
