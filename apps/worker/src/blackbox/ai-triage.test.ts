@@ -71,6 +71,34 @@ describe('OpenAI-compatible AI triage', () => {
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
 
+  it('redacts sensitive query parameter names from AI triage metadata', async () => {
+    let requestBody = '';
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        references: [{
+          url: 'https://example.com/api/search?api_key=secret',
+          kind: 'api-reference',
+          parameters: ['api_key', 'session_id', 'page'],
+        }],
+      }],
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async (_input, init) => {
+      requestBody = String(init?.body ?? '');
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await provider.analyze(sensitiveCrawl);
+    assert.ok(!requestBody.includes('"api_key"'));
+    assert.ok(!requestBody.includes('"session_id"'));
+    assert.ok(requestBody.includes('"[REDACTED]"'));
+    assert.ok(requestBody.includes('"page"'));
+  });
+
   it('rejects model hypotheses that cite unknown URLs', async () => {
     const provider = createOpenAiCompatibleTriage({
       apiKey: 'test-api-key',
