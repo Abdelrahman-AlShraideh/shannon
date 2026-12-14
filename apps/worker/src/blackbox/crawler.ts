@@ -12,6 +12,7 @@ export interface CrawlOptions {
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
   readonly probeOptions?: boolean;
+  readonly discoverSitemaps?: boolean;
 }
 
 export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
@@ -46,6 +47,7 @@ export interface CrawlResult {
   readonly pages: readonly CrawledPage[];
   readonly failures: readonly CrawlFailure[];
   readonly discoveredUrls: readonly string[];
+  readonly sitemapUrls: readonly string[];
 }
 
 export type SafeRequest = typeof safeHttpRequest;
@@ -179,6 +181,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     timeoutMs: options.timeoutMs ?? 10_000,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
     probeOptions: options.probeOptions ?? false,
+    discoverSitemaps: options.discoverSitemaps ?? false,
   };
 
   if (
@@ -192,6 +195,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     normalized.timeoutMs < 1 ||
     normalized.timeoutMs > 120_000 ||
     typeof normalized.probeOptions !== 'boolean' ||
+    typeof normalized.discoverSitemaps !== 'boolean' ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
     normalized.maxResponseBytes > 10_000_000
@@ -225,6 +229,84 @@ export async function crawlTarget(
   const pages: CrawledPage[] = [];
   const failures: CrawlFailure[] = [];
   const discoveredUrls = new Set<string>();
+  const sitemapUrls = new Set<string>();
+
+  if (limits.discoverSitemaps) {
+    const origin = new URL(startDecision.normalizedUrl).origin;
+    const robotsUrl = new URL('/robots.txt', origin).toString();
+    let sitemapCandidates: string[] = [];
+
+    try {
+      const robotsResponse = await request(robotsUrl, scope, {
+        method: 'GET',
+        timeoutMs: limits.timeoutMs,
+        maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
+        maxRedirects: 2,
+      });
+      const robotsText = robotsResponse.body.toString('utf8');
+      sitemapCandidates = [...robotsText.matchAll(/^\\s*sitemap\\s*:\\s*(\\S+)\\s*$/gimu)]
+        .map(match => match[1] ?? '')
+        .filter(Boolean)
+        .slice(0, 3);
+    } catch (error) {
+      failures.push({
+        url: robotsUrl,
+        code: 'ROBOTS_FETCH_FAILED',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (sitemapCandidates.length === 0) {
+      sitemapCandidates = [new URL('/sitemap.xml', origin).toString()];
+    }
+
+    for (const candidate of sitemapCandidates.slice(0, 3)) {
+      let sitemapDecision;
+      try {
+        const resolved = new URL(candidate, origin).toString();
+        sitemapDecision = validateTargetUrl(resolved, scope);
+      } catch {
+        continue;
+      }
+      if (!sitemapDecision.allowed) continue;
+
+      try {
+        const sitemapResponse = await request(sitemapDecision.normalizedUrl, scope, {
+          method: 'GET',
+          timeoutMs: limits.timeoutMs,
+          maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
+          maxRedirects: 2,
+        });
+        const xml = sitemapResponse.body.toString('utf8');
+        const locations = [...xml.matchAll(/<loc\\b[^>]*>([\\s\\S]*?)<\\/loc\\s*>/giu)]
+          .map(match => (match[1] ?? '').replace(/&amp;/giu, '&').trim())
+          .filter(Boolean)
+          .slice(0, 100);
+
+        for (const location of locations) {
+          try {
+            const decision = validateTargetUrl(new URL(location, sitemapResponse.url).toString(), scope);
+            if (!decision.allowed) continue;
+            const url = decision.normalizedUrl;
+            sitemapUrls.add(url);
+            discoveredUrls.add(url);
+            if (!queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
+              queued.add(url);
+              queue.push({ url, depth: 1 });
+            }
+          } catch {
+            // Ignore malformed or out-of-scope sitemap locations.
+          }
+        }
+      } catch (error) {
+        failures.push({
+          url: sitemapDecision.normalizedUrl,
+          code: 'SITEMAP_FETCH_FAILED',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
 
   while (queue.length > 0 && pages.length < limits.maxPages) {
     const item = queue.shift();
@@ -359,5 +441,6 @@ export async function crawlTarget(
     pages,
     failures,
     discoveredUrls: [...discoveredUrls].sort(),
+    sitemapUrls: [...sitemapUrls].sort(),
   };
 }
