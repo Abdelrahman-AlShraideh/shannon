@@ -2,12 +2,14 @@ import type { BlackboxScope, ScopeDecision } from './scope.js';
 import { validateTargetUrl } from './scope.js';
 import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
+import { analyzeAllowedMethods } from './http-methods.js';
 
 export interface CrawlOptions {
   readonly maxPages?: number;
   readonly maxDepth?: number;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
+  readonly probeOptions?: boolean;
 }
 
 export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
@@ -26,6 +28,7 @@ export interface CrawledPage {
   readonly title?: string;
   readonly links: readonly string[];
   readonly references: readonly DiscoveredReference[];
+  readonly allowedMethods?: readonly string[];
   readonly headerFindings: readonly HeaderFinding[];
 }
 
@@ -226,6 +229,30 @@ export async function crawlTarget(
       continue;
     }
 
+    let allowedMethods: string[] | undefined;
+    let methodFindings: HeaderFinding[] = [];
+
+    if (options.probeOptions === true) {
+      try {
+        const optionsResponse = await request(item.url, scope, {
+          method: 'OPTIONS',
+          timeoutMs: limits.timeoutMs,
+          maxResponseBytes: limits.maxResponseBytes,
+          maxRedirects: 3,
+        });
+        const methodAnalysis = analyzeAllowedMethods(optionsResponse.headers);
+        allowedMethods = methodAnalysis.methods;
+        methodFindings = methodAnalysis.findings;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push({
+          url: item.url,
+          code: 'OPTIONS_PROBE_FAILED',
+          message,
+        });
+      }
+    }
+
     const contentType = getHeaderValue(response.headers, 'content-type').toLowerCase();
     const isHtml = contentType.includes('text/html') ||
       contentType.includes('application/xhtml+xml');
@@ -238,9 +265,13 @@ export async function crawlTarget(
         contentType,
         links: [],
         references: [],
-        headerFindings: analyzeSecurityHeaders(response.headers, {
-          isHttps: new URL(response.url).protocol === 'https:',
-        }),
+        ...(allowedMethods !== undefined && { allowedMethods }),
+        headerFindings: [
+          ...analyzeSecurityHeaders(response.headers, {
+            isHttps: new URL(response.url).protocol === 'https:',
+          }),
+          ...methodFindings,
+        ],
       });
       continue;
     }
@@ -272,9 +303,13 @@ export async function crawlTarget(
       ...(title !== undefined && { title }),
       links: uniqueLinks,
       references,
-      headerFindings: analyzeSecurityHeaders(response.headers, {
-        isHttps: new URL(response.url).protocol === 'https:',
-      }),
+      ...(allowedMethods !== undefined && { allowedMethods }),
+      headerFindings: [
+        ...analyzeSecurityHeaders(response.headers, {
+          isHttps: new URL(response.url).protocol === 'https:',
+        }),
+        ...methodFindings,
+      ],
     });
 
     for (const link of uniqueLinks) {
