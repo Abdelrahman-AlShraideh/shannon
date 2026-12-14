@@ -12,7 +12,7 @@
  * pipeline burns hours on broken auth.
  */
 
-import { readFile, rm } from 'node:fs/promises';
+import { chmod, readFile, rm } from 'node:fs/promises';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { runPiPrompt } from '../ai/pi/pi-executor.js';
@@ -165,6 +165,9 @@ export async function validateAuthentication(
   let classification = classifyResult(result, authentication);
 
   if (classification.ok) {
+    // The state file contains live session credentials. Restrict it before any downstream
+    // activity is allowed to read it; the workflow removes it at terminal completion.
+    if (process.platform !== 'win32') await chmod(stateFile, 0o600);
     const sessionCheck = await verifySavedAuthState(stateFile, logger);
     if (!sessionCheck.ok) {
       classification = sessionCheck;
