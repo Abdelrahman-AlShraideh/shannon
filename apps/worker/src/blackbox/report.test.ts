@@ -133,4 +133,32 @@ describe('Blackbox report generation', () => {
     assert.ok(serialized.includes('[REDACTED]'));
   });
 
+  it('does not render target-controlled HTML from headers or metadata', () => {
+    const hostileCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        contentType: 'text/html<script>alert(1)</script>',
+        references: [{
+          url: 'https://example.com/api/users',
+          kind: 'api-reference',
+          parameters: ['<img src=x onerror=alert(1)>'],
+        }],
+        headerFindings: [{
+          id: 'hostile-header-value',
+          title: 'Header value observation',
+          severity: 'low',
+          evidence: '<svg onload=alert(1)>',
+          recommendation: 'Review the response header.',
+        }],
+      }],
+      robotsDisallowedPaths: ['/private/<script>alert(1)</script>'],
+    };
+    const markdown = renderMarkdownReport(createBlackboxReport(hostileCrawl));
+
+    assert.ok(!markdown.includes('<script'));
+    assert.ok(!markdown.includes('<svg'));
+    assert.ok(!markdown.includes('<img'));
+  });
+
 });
