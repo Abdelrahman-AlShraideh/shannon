@@ -4,6 +4,7 @@ import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 import { analyzeAllowedMethods } from './http-methods.js';
 import { analyzeTransportSecurity } from './transport-security.js';
+import { analyzePossibleSecretExposure } from './exposure-checks.js';
 
 export interface CrawlOptions {
   readonly maxPages?: number;
@@ -274,6 +275,8 @@ export async function crawlTarget(
     }
 
     const contentType = getHeaderValue(response.headers, 'content-type').toLowerCase();
+    const bodyText = response.body.toString('utf8');
+    const exposureFindings = analyzePossibleSecretExposure(bodyText, contentType);
     const isHtml = contentType.includes('text/html') ||
       contentType.includes('application/xhtml+xml');
 
@@ -291,13 +294,14 @@ export async function crawlTarget(
             isHttps: new URL(response.url).protocol === 'https:',
           }),
           ...analyzeTransportSecurity(item.url, response.url),
+          ...exposureFindings,
           ...methodFindings,
         ],
       });
       continue;
     }
 
-    const html = response.body.toString('utf8');
+    const html = bodyText;
     const references = extractHtmlReferences(html, response.url)
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
@@ -330,6 +334,7 @@ export async function crawlTarget(
           isHttps: new URL(response.url).protocol === 'https:',
         }),
         ...analyzeTransportSecurity(item.url, response.url, references),
+        ...exposureFindings,
         ...methodFindings,
       ],
     });
