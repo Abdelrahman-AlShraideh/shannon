@@ -1,0 +1,42 @@
+export {
+  validateTargetUrl,
+  type BlackboxScope,
+  type ScopeDecision,
+} from './scope.js';
+
+export {
+  isPublicIPAddress,
+  validateResolvedHost,
+  type NetworkSafetyCode,
+  type NetworkSafetyResult,
+} from './network-safety.js';
+
+export {
+  validateTarget,
+  type TargetValidationResult,
+} from './target-validator.js';
+
+export {
+  createSafeHttpClient,
+  safeHttpRequest,
+  safeNodeHttpTransport,
+  SafeHttpError,
+  type SafeHttpErrorCode,
+  type SafeHttpMethod,
+  type SafeHttpOptions,
+  type SafeHttpResponse,
+  type SafeHttpTarget,
+  type SafeHttpTransport,
+  type SafeHttpTransportResponse,
+  type SafeResolver,
+} from './safe-http-client.js';
+
+export {
+  crawlTarget,
+  extractHtmlLinks,
+  type CrawlFailure,
+  type CrawlOptions,
+  type CrawlResult,
+  type CrawledPage,
+  type SafeRequest,
+} from './crawler.js';
