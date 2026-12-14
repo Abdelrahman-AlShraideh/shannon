@@ -153,6 +153,7 @@ export function createOpenAiCompatibleTriage(
     async analyze(crawl): Promise<AiTriageResult> {
       const allowedEvidence = new Set<string>([
         redactUrl(crawl.startUrl),
+        ...crawl.sitemapUrls.map(redactUrl),
         ...crawl.pages.flatMap(page => [
           redactUrl(page.url),
           ...page.links.map(redactUrl),
@@ -162,6 +163,7 @@ export function createOpenAiCompatibleTriage(
 
       const evidence = {
         target: redactUrl(crawl.startUrl),
+        sitemapUrls: crawl.sitemapUrls.map(redactUrl),
         pages: crawl.pages.map(page => ({
           url: redactUrl(page.url),
           statusCode: page.statusCode,
