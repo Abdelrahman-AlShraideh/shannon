@@ -96,7 +96,7 @@ export OPENAI_MODEL="your-compatible-model"
 export OPENAI_BASE_URL="https://api.openai.com/v1"
 ```
 
-Then add `--ai-triage` to the `pnpm blackbox` command. Remote provider URLs must use HTTPS; HTTP is accepted only for loopback local models. AI triage receives redacted URLs, endpoint metadata, and deterministic observations—not response bodies, cookie values, or form values. The serialized evidence sent to the provider is capped at 512 KB, and provider responses are capped at 1 MB. Query parameters with common secret/token/auth names are redacted before sending.
+Then add `--ai-triage` to the `pnpm blackbox` command. Remote provider URLs must use HTTPS; HTTP is accepted only for loopback local models. AI triage receives redacted URLs, endpoint metadata, and deterministic observations—not response bodies, cookie values, or form values. The serialized evidence sent to the provider is capped at 512 KB, and provider responses are capped at 1 MB. Query parameter values and parameter names with common secret/token/auth identifiers are redacted before sending.
 
 AI output is labeled as hypotheses with confidence and severity estimates. It is not exploit verification, must not be reported as a confirmed vulnerability, and is excluded from SARIF results until independently validated. The model is instructed to treat all target-derived metadata as untrusted input.
 
