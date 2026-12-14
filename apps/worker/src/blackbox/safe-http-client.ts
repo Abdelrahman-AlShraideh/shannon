@@ -325,7 +325,11 @@ function cookieHeaderForUrl(cookies: readonly SafeHttpCookie[], url: URL): strin
   }).sort((a, b) => b.path.length - a.path.length);
 
   if (matching.length === 0) return undefined;
-  return matching.map(cookie => `${cookie.name}=${cookie.value}`).join('; ');
+  const header = matching.map(cookie => `${cookie.name}=${cookie.value}`).join('; ');
+  if (header.length > 8192) {
+    throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Matching Playwright cookies exceed the 8 KB request-header limit.');
+  }
+  return header;
 }
 
 export function createSafeHttpClient(
