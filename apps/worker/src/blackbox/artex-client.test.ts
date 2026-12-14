@@ -28,6 +28,7 @@ const report = {
     url: 'https://example.com/',
   }],
   pages: [{ url: 'https://api.example.com/', links: [], references: [{ url: 'https://api.example.com/v1/users', kind: 'api' }] }],
+  sitemapUrls: [],
 } as unknown as BlackboxReport;
 
 function jsonResponse(payload: unknown, status = 200): Response {
