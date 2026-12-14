@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
-export type HeaderFindingSeverity = 'info' | 'low' | 'medium';
+export type HeaderFindingSeverity = 'info' | 'low' | 'medium' | 'high';
 
 export interface HeaderFinding {
   readonly id: string;
