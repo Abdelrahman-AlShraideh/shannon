@@ -246,7 +246,7 @@ export async function crawlTarget(
         maxRedirects: 2,
       });
       const robotsText = robotsResponse.body.toString('utf8');
-      for (const match of robotsText.matchAll(/^\\s*disallow\\s*:\\s*(\\/[^\\s]*)\\s*$/gimu)) {
+      for (const match of robotsText.matchAll(/^\s*disallow\s*:\s*(\/[^\s]*)\s*$/gimu)) {
         if (match[1]) robotsDisallowedPaths.add(match[1]);
       }
       sitemapCandidates = [...robotsText.matchAll(/^\s*sitemap\s*:\s*(\S+)\s*$/gimu)]
