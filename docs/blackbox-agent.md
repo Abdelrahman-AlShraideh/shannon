@@ -1,0 +1,60 @@
+# Experimental Blackbox Agent Building Blocks
+
+This document describes the blackbox safety and reconnaissance modules being developed in this fork. They are separate from Shannon's existing source-assisted pentest workflow and are not yet exposed as a supported CLI command.
+
+## Safety model
+
+Every active HTTP request must pass all of the following checks:
+
+1. The URL uses HTTP or HTTPS and contains no embedded credentials.
+2. The hostname is explicitly present in `allowedHosts`; wildcard and suffix matching are not supported.
+3. The port is explicitly allowed and not excluded.
+4. The path does not match an excluded path prefix.
+5. DNS resolution returns only public IP addresses. Mixed public/private answers are rejected.
+6. The HTTP transport pins the connection to an address returned by validation, preventing a second DNS lookup from silently changing the destination.
+7. Redirects are handled manually. Each destination is checked against the same scope and DNS policy before another request is sent.
+
+The HTTP client currently allows only GET, HEAD, and OPTIONS, caps response bytes, rejects compressed response bodies, verifies TLS certificates, and supports an abortable total deadline.
+
+## Scope example
+
+```ts
+import type { BlackboxScope } from '../src/blackbox/index.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['staging.example.com', 'api.staging.example.com'],
+  excludedHosts: [],
+  allowedPorts: [443],
+  excludedPorts: [],
+  excludedPaths: ['/logout', '/admin/delete'],
+};
+```
+
+Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
+
+## Current module capabilities
+
+- `scope.ts`: deterministic URL and policy validation.
+- `network-safety.ts`: public-IP validation for IPv4/IPv6 and fail-closed DNS checks.
+- `target-validator.ts`: combines scope and network validation.
+- `safe-http-client.ts`: pinned HTTP(S) requests, bounded response bodies, redirect revalidation, and total operation deadline.
+- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only; it does not submit forms, execute JavaScript, or load page assets.
+- `index.ts`: exports the module surface.
+
+## Crawler limits
+
+The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1 MB response cap. Page count is capped at 100 and depth at 5. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
+
+## Validation
+
+The blackbox test workflow builds the worker, runs the compiled `node:test` suites under `apps/worker/src/blackbox`, and runs the worker TypeScript check.
+
+## Known limitations before CLI integration
+
+- These modules are not yet wired into the Shannon CLI or Temporal workflow.
+- DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
+- HTML extraction is deliberately conservative and is not a full browser DOM parser. JavaScript-generated routes and client-side navigation are not discovered.
+- The crawler is sequential and does not yet perform form submission, authentication replay, parameter mining, vulnerability checks, exploit verification, or report generation.
+- A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
+
+This is an evolving development module, not a claim that the full blackbox product is production-ready.
