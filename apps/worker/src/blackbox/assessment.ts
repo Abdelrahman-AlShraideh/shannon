@@ -51,6 +51,7 @@ export async function runBlackboxAssessment(
     ...(options.discoverSitemaps !== undefined && { discoverSitemaps: options.discoverSitemaps }),
     ...(options.discoverScripts !== undefined && { discoverScripts: options.discoverScripts }),
     ...(options.headers !== undefined && { headers: options.headers }),
+    ...(options.cookies !== undefined && { cookies: options.cookies }),
   };
 
   const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
