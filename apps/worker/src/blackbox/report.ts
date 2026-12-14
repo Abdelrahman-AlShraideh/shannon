@@ -97,7 +97,7 @@ function redactUrl(rawUrl: string): string {
     url.pathname = segments.join('/');
     return url.toString();
   } catch {
-    return rawUrl;
+    return '[REDACTED_URL]';
   }
 }
 
