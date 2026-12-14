@@ -17,10 +17,12 @@ export interface BlackboxReport {
     readonly observations: number;
     readonly endpointReferences: number;
     readonly aiHypotheses: number;
+    readonly sitemapDiscovered: number;
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
   readonly failures: CrawlResult['failures'];
+  readonly sitemapUrls: readonly string[];
   readonly aiTriage?: AiTriageResult;
   readonly aiTriageError?: string;
 }
@@ -151,10 +153,12 @@ export function createBlackboxReport(
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
       aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
+      sitemapDiscovered: crawl.sitemapUrls.length,
     },
     findings,
     pages,
     failures,
+    sitemapUrls: crawl.sitemapUrls.map(redactUrl),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
   };
@@ -171,6 +175,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Observations: ${report.summary.observations}`,
     `- Endpoint references: ${report.summary.endpointReferences}`,
     `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
+    `- Sitemap URLs discovered: ${report.summary.sitemapDiscovered}`,
     '',
     '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
     '',
@@ -244,6 +249,14 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
+  }
+
+  lines.push('', '## Sitemap Discovery', '');
+  if (report.sitemapUrls.length === 0) {
+    lines.push('Not requested or no in-scope URLs found.', '');
+  } else {
+    for (const url of report.sitemapUrls) lines.push(`- ${markdownCell(url)}`);
+    lines.push('');
   }
 
   lines.push('', '## Advertised HTTP Methods', '');
