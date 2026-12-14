@@ -3,7 +3,7 @@ name: Blackbox Safety Checks
 on:
   push:
     branches:
-      - agent/safe-http-client-hardening
+      - 'agent/**'
       - bug-bounty-mvp
   pull_request:
     paths:
