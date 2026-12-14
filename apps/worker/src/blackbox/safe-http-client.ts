@@ -291,7 +291,7 @@ function normalizeCookies(cookies: readonly SafeHttpCookie[] | undefined): SafeH
       typeof cookie.domain !== 'string' || cookie.domain.length > 253 ||
       !/^\.?[a-z0-9.-]+$/iu.test(cookie.domain) ||
       cookie.domain.includes('..') ||
-      typeof cookie.path !== 'string' || !cookie.path.startsWith('/') ||
+      typeof cookie.path !== 'string' || cookie.path.length > 4096 || !cookie.path.startsWith('/') ||
       /[\r\n\x00-\x1f\x7f;]/u.test(cookie.path) ||
       typeof cookie.expires !== 'number' || !Number.isFinite(cookie.expires) ||
       (cookie.expires !== -1 && cookie.expires < 0) ||
