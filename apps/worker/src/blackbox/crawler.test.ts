@@ -92,6 +92,31 @@ describe('Scope-aware crawler', () => {
     assert.equal(result.failures.length, 0);
   });
 
+  it('sends OPTIONS only when requested and records advertised methods', async () => {
+    const methods: string[] = [];
+    const request: SafeRequest = async (url, _scope, options) => {
+      const method = options?.method ?? 'GET';
+      methods.push(method);
+      if (method === 'OPTIONS') {
+        return {
+          ...htmlResponse(url, ''),
+          headers: { allow: 'GET, PUT, DELETE' },
+        };
+      }
+      return htmlResponse(url, '<title>Home</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      probeOptions: true,
+    }, request);
+
+    assert.deepEqual(methods, ['GET', 'OPTIONS']);
+    assert.deepEqual(result.pages[0]?.allowedMethods, ['DELETE', 'GET', 'PUT']);
+    assert.ok(result.pages[0]?.headerFindings.some(
+      finding => finding.id === 'potentially-sensitive-http-methods-advertised',
+    ));
+  });
+
   it('honors page and depth limits', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async (url) => {
