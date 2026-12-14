@@ -52,6 +52,7 @@ Run the bounded assessment:
 ```bash
 pnpm blackbox --url https://staging.example.com \
   --scope ./my-scope.json \
+  --confirm-authorized \
   --max-pages 25 \
   --max-depth 2 \
   --out ./blackbox-results
