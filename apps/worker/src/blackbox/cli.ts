@@ -138,7 +138,7 @@ async function main(): Promise<void> {
   });
 
   await mkdir(path.dirname(options.outputPath), { recursive: true });
-  await mkdir(options.outputPath);
+  await mkdir(options.outputPath, { mode: 0o700 });
   await Promise.all([
     writeFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n', {
       encoding: 'utf8',
