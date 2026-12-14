@@ -257,6 +257,7 @@ async function main(): Promise<void> {
         ...(process.env.ARTEX_PASSWORD !== undefined && { password: process.env.ARTEX_PASSWORD }),
       }, {
         targetUrl: scopeDecision.normalizedUrl,
+        scope,
         report: result.report,
         timeoutSeconds: options.artexTimeoutSeconds,
       });
