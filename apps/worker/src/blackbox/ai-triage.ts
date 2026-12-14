@@ -57,6 +57,20 @@ function isChoice(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function redactUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    for (const key of [...url.searchParams.keys()]) {
+      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code)/iu.test(key)) {
+        url.searchParams.set(key, '[REDACTED]');
+      }
+    }
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function parseHypotheses(
   value: unknown,
   allowedEvidence: ReadonlySet<string>,
@@ -122,22 +136,25 @@ export function createOpenAiCompatibleTriage(
   return {
     async analyze(crawl): Promise<AiTriageResult> {
       const allowedEvidence = new Set<string>([
-        crawl.startUrl,
+        redactUrl(crawl.startUrl),
         ...crawl.pages.flatMap(page => [
-          page.url,
-          ...page.links,
-          ...page.references.map(reference => reference.url),
+          redactUrl(page.url),
+          ...page.links.map(redactUrl),
+          ...page.references.map(reference => redactUrl(reference.url)),
         ]),
       ]);
 
       const evidence = {
-        target: crawl.startUrl,
+        target: redactUrl(crawl.startUrl),
         pages: crawl.pages.map(page => ({
-          url: page.url,
+          url: redactUrl(page.url),
           statusCode: page.statusCode,
           contentType: page.contentType,
-          navigationLinks: page.links,
-          references: page.references,
+          navigationLinks: page.links.map(redactUrl),
+          references: page.references.map(reference => ({
+            ...reference,
+            url: redactUrl(reference.url),
+          })),
           observations: page.headerFindings.map(finding => ({
             id: finding.id,
             title: finding.title,
@@ -147,7 +164,7 @@ export function createOpenAiCompatibleTriage(
           ...(page.allowedMethods !== undefined && { allowedMethods: page.allowedMethods }),
         })),
         requestFailures: crawl.failures.map(failure => ({
-          url: failure.url,
+          url: redactUrl(failure.url),
           code: failure.code,
         })),
       };
@@ -168,7 +185,7 @@ export function createOpenAiCompatibleTriage(
       const response = await fetcher(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${options.apiKey}`,
+          authorization: `Bearer ${options.apiKey.trim()}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({
