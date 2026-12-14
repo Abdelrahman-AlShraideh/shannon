@@ -40,3 +40,10 @@ export {
   type CrawledPage,
   type SafeRequest,
 } from './crawler.js';
+
+export {
+  analyzeSecurityHeaders,
+  type HeaderAnalysisOptions,
+  type HeaderFinding,
+  type HeaderFindingSeverity,
+} from './security-headers.js';
