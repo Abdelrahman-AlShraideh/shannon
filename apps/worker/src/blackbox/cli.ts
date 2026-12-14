@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
 import { loadPlaywrightCookies } from './playwright-storage-state.js';
 import path from 'node:path';
@@ -246,10 +246,14 @@ async function main(): Promise<void> {
   }
 
   const scope = rawScope as BlackboxScope;
+  const scopeDecision = validateTargetUrl(options.url, scope);
+  if (!scopeDecision.allowed) {
+    throw new Error(`Target rejected by scope policy: ${scopeDecision.code}`);
+  }
   let authHeaders: Record<string, string> | undefined;
   if (options.headersFile) {
-    const headerStats = await stat(options.headersFile);
-    if (!headerStats.isFile() || headerStats.size > 16_384) {
+    const headerStats = await lstat(options.headersFile);
+    if (headerStats.isSymbolicLink() || !headerStats.isFile() || headerStats.size > 16_384) {
       throw new Error('Headers file must be a regular file no larger than 16 KB.');
     }
     if (process.platform !== 'win32' && (headerStats.mode & 0o077) !== 0) {
@@ -274,10 +278,6 @@ async function main(): Promise<void> {
     cookies = await loadPlaywrightCookies(options.storageStateFile);
   }
 
-  const scopeDecision = validateTargetUrl(options.url, scope);
-  if (!scopeDecision.allowed) {
-    throw new Error(`Target rejected by scope policy: ${scopeDecision.code}`);
-  }
   await mkdir(path.dirname(options.outputPath), { recursive: true });
   await mkdir(options.outputPath, { mode: 0o700 });
   const aiTriageProvider = options.aiTriage
