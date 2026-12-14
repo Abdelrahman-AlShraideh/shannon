@@ -84,4 +84,23 @@ describe('Blackbox report generation', () => {
     assert.ok(!JSON.stringify(report.aiTriage).includes('secret-value'));
     assert.ok(JSON.stringify(report.aiTriage).includes('REDACTED'));
   });
+
+  it('maps high-severity observations to SARIF error level', () => {
+    const highSeverityCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        headerFindings: [{
+          id: 'possible-private-key-material',
+          title: 'Possible private key material',
+          severity: 'high',
+          evidence: 'Private key marker matched; value redacted.',
+          recommendation: 'Rotate if genuine.',
+        }],
+      }],
+    };
+    const sarif = renderSarifReport(createBlackboxReport(highSeverityCrawl));
+
+    assert.equal(sarif.runs[0].results[0]?.level, 'error');
+  });
 });
