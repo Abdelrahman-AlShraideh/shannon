@@ -170,6 +170,13 @@ const authValidationActs = proxyActivities<typeof activities>({
   cancellationType: ActivityCancellationType.TRY_CANCEL,
 });
 
+const blackboxActs = proxyActivities<Pick<typeof activities, 'runBlackboxAssessmentActivity'>>({
+  startToCloseTimeout: '10 minutes',
+  heartbeatTimeout: '1 minute',
+  retry: SHORT_RETRY,
+  cancellationType: ActivityCancellationType.TRY_CANCEL,
+});
+
 // From here down, every proxied namespace mutates durable, git-checkpointed state (report
 // progress, reconciliation artifacts, finalization). They use WAIT_CANCELLATION_COMPLETED so a
 // cancelled scan lets an in-flight write finish cleanly instead of racing a mid-commit abort;
@@ -1428,6 +1435,14 @@ export async function pentestPipeline(input: PipelineInput): Promise<PipelineSta
     // here means only reporting remains.
     const reportAlreadyAuthored = reportIsAuthored(resumeState?.reportProgress?.stage);
     if (!allExpectedDone && !reportAlreadyAuthored) {
+      if (input.blackboxAssessment === true) {
+        await runOperation(
+          'blackbox-assessment',
+          'Blackbox passive assessment',
+          () => blackboxActs.runBlackboxAssessmentActivity(activityInput),
+        );
+      }
+
       // Agentic SAST overlaps the pentest by default: it starts here and is joined per class before
       // reconciliation, so preliminary analysis and reconnaissance never wait on it. Under a
       // concurrency limit it finishes first instead, so the two never compete for the model.
