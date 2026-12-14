@@ -390,6 +390,8 @@ export async function crawlTarget(
     }
   }
 
+  let scriptsFetched = 0;
+
   while (queue.length > 0 && pages.length < limits.maxPages) {
     const item = queue.shift();
     if (!item || visited.has(item.url)) continue;
@@ -479,6 +481,46 @@ export async function crawlTarget(
         };
       })
       .filter((reference): reference is DiscoveredReference => reference !== undefined);
+
+    if (limits.discoverScripts && scriptsFetched < 10) {
+      const pageOrigin = new URL(response.url).origin;
+      const scriptReferences = references.filter(reference => reference.kind === 'script');
+      for (const scriptReference of scriptReferences) {
+        if (scriptsFetched >= 10) break;
+        const scriptUrl = new URL(scriptReference.url);
+        if (scriptUrl.origin !== pageOrigin) continue;
+        if (hasAuthHeaders && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
+        scriptsFetched++;
+        try {
+          const scriptResponse = await request(scriptReference.url, scope, {
+            method: 'GET',
+            timeoutMs: limits.timeoutMs,
+            maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
+            maxRedirects: 2,
+            headers: limits.headers,
+          });
+          const scriptContentType = getHeaderValue(scriptResponse.headers, 'content-type').toLowerCase();
+          const finalUrl = new URL(scriptResponse.url);
+          if (finalUrl.origin !== pageOrigin || !/(?:javascript|ecmascript)/iu.test(scriptContentType) && !/\.m?js(?:$|[?#])/iu.test(finalUrl.pathname)) {
+            continue;
+          }
+          const staticReferences = extractJavaScriptReferences(scriptResponse.body.toString('utf8'), scriptResponse.url);
+          for (const staticReference of staticReferences) {
+            const decision = validateTargetUrl(staticReference.url, scope);
+            if (!decision.allowed) continue;
+            if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
+            if (hasAuthHeaders && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
+            references.push({ ...staticReference, url: decision.normalizedUrl });
+          }
+        } catch (error) {
+          failures.push({
+            url: scriptReference.url,
+            code: 'SCRIPT_FETCH_FAILED',
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
 
     const uniqueLinks = [...new Set(
       references
