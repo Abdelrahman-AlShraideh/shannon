@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     }),
   ]);
 
-  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; request failures: ${result.report.summary.requestFailures}.\n`);
+  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; request failures: ${result.report.summary.requestFailures}.\n`);
   process.stdout.write(`Reports written to: ${options.outputPath}\n`);
   if (result.report.summary.requestFailures > 0) process.exitCode = 2;
 }
