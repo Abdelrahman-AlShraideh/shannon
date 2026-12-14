@@ -83,7 +83,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-auth-results
 ```
 
-Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. When auth headers are configured, common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI validates the target against the scope file before opening credential files. Header files must be private regular files; symlinks and POSIX group/other permissions are rejected. When auth headers are configured, common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
 
 ## Run Blackbox inside the Shannon Temporal workflow
 
