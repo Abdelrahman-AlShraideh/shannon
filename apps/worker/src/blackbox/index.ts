@@ -84,3 +84,7 @@ export {
 export {
   analyzeTransportSecurity,
 } from './transport-security.js';
+
+export {
+  analyzePossibleSecretExposure,
+} from './exposure-checks.js';
