@@ -7,3 +7,4 @@ repos/
 .turbo/
 blackbox-results/
 my-scope.json
+blackbox-headers.json
