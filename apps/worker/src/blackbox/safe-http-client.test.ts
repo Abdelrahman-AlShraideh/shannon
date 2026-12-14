@@ -310,6 +310,41 @@ describe('Safe HTTP Client', () => {
     );
   });
 
+  it('blocks state-changing starting URLs when auth headers are configured', async () => {
+    let called = false;
+    const client = createSafeHttpClient(async () => {
+      called = true;
+      return response();
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/logout', scope, {
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(called, false);
+  });
+
+  it('blocks redirects to state-changing URLs during authenticated requests', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: '/logout' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        headers: { cookie: 'session=test' },
+      }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 1);
+  });
+
   it('rejects unsupported HTTP methods', async () => {
     const client = createSafeHttpClient(
       async () => response(),
