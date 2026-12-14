@@ -28,7 +28,7 @@ Required:
   --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
-  --out <path>                 Output directory (default: ./blackbox-results)
+  --out <path>                 New output directory (must not already exist; default: ./blackbox-results)
   --max-pages <number>         Maximum pages to fetch (default: 25, max: 100)
   --max-depth <number>         Maximum link depth (default: 2, max: 5)
   --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
@@ -137,7 +137,8 @@ async function main(): Promise<void> {
     maxResponseBytes: options.maxResponseBytes,
   });
 
-  await mkdir(options.outputPath, { recursive: true });
+  await mkdir(path.dirname(options.outputPath), { recursive: true });
+  await mkdir(options.outputPath);
   await Promise.all([
     writeFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n', {
       encoding: 'utf8',
