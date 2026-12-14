@@ -16,6 +16,7 @@ export interface BlackboxReport {
     readonly requestFailures: number;
     readonly observations: number;
     readonly endpointReferences: number;
+    readonly parameterNames: number;
     readonly aiHypotheses: number;
     readonly sitemapDiscovered: number;
     readonly robotsHints: number;
@@ -186,6 +187,9 @@ export function createBlackboxReport(
       endpointReferences: new Set(crawl.pages.flatMap(page =>
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
+      parameterNames: new Set(crawl.pages.flatMap(page =>
+        page.references.flatMap(reference => reference.parameters ?? []),
+      )).size,
       aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
       sitemapDiscovered: crawl.sitemapUrls.length,
       robotsHints: crawl.robotsDisallowedPaths.length,
@@ -210,6 +214,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Request failures: ${report.summary.requestFailures}`,
     `- Observations: ${report.summary.observations}`,
     `- Endpoint references: ${report.summary.endpointReferences}`,
+    `- Parameter names discovered: ${report.summary.parameterNames}`,
     `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
     `- Sitemap URLs discovered: ${report.summary.sitemapDiscovered}`,
     `- Robots disallow hints: ${report.summary.robotsHints}`,
