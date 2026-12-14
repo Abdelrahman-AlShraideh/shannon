@@ -1,0 +1,77 @@
+import type { HeaderFinding } from './security-headers.js';
+
+interface SecretPattern {
+  readonly id: string;
+  readonly title: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly pattern: RegExp;
+  readonly recommendation: string;
+}
+
+const SECRET_PATTERNS: readonly SecretPattern[] = [
+  {
+    id: 'possible-private-key-material',
+    title: 'Possible private key material in response content',
+    severity: 'high',
+    pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/gu,
+    recommendation: 'Remove private key material from public responses and rotate the exposed key immediately if it is genuine.',
+  },
+  {
+    id: 'possible-github-token',
+    title: 'Possible GitHub access token in response content',
+    severity: 'high',
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/gu,
+    recommendation: 'Remove the token from public content and revoke or rotate it if genuine.',
+  },
+  {
+    id: 'possible-jwt-exposure',
+    title: 'JWT-like value in response content',
+    severity: 'medium',
+    pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/gu,
+    recommendation: 'Determine whether the token is live or sensitive; avoid embedding reusable credentials in public responses.',
+  },
+  {
+    id: 'possible-secret-assignment',
+    title: 'Secret-like assignment in response content',
+    severity: 'medium',
+    pattern: /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|secret[_-]?key|password)\s*[:=]\s*["'][A-Za-z0-9_./+=-]{20,}["']/giu,
+    recommendation: 'Verify whether the value is a real credential. If so, remove it from public content and rotate it.',
+  },
+];
+
+const SCANNABLE_CONTENT_TYPE = /(?:text\/|application\/(?:json|javascript|x-javascript|xml))/iu;
+
+/**
+ * Detect common credential-like patterns in bounded text responses.
+ * Values are never returned, logged, or included in findings; matches are only counted.
+ * These are candidates requiring human validation, not confirmed secret exposures.
+ */
+export function analyzePossibleSecretExposure(
+  body: string,
+  contentType: string,
+): HeaderFinding[] {
+  if (!SCANNABLE_CONTENT_TYPE.test(contentType)) return [];
+
+  const findings: HeaderFinding[] = [];
+
+  for (const item of SECRET_PATTERNS) {
+    item.pattern.lastIndex = 0;
+    let occurrences = 0;
+    while (item.pattern.exec(body) !== null) {
+      occurrences++;
+      if (occurrences >= 100) break;
+    }
+
+    if (occurrences > 0) {
+      findings.push({
+        id: item.id,
+        title: item.title,
+        severity: item.severity,
+        evidence: `A credential-like pattern matched in the response body. Values are redacted. Match count (capped): ${occurrences}.`,
+        recommendation: item.recommendation,
+      });
+    }
+  }
+
+  return findings;
+}
