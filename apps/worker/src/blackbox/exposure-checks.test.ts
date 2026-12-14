@@ -31,6 +31,21 @@ describe('Possible secret exposure checks', () => {
     assert.ok(!findings[0]?.evidence.includes('FAKE-PRIVATE-KEY-DATA'));
   });
 
+  it('detects common debug and directory exposure patterns', () => {
+    const body = [
+      'Traceback (most recent call last):',
+      'at app.controller.run (/srv/app.js:12:4)',
+      '<title>Index of /uploads</title>',
+      'PHP Version 8.2.1',
+    ].join('\\n');
+    const findings = analyzePossibleSecretExposure(body, 'text/html');
+    const ids = findings.map(finding => finding.id);
+
+    assert.ok(ids.includes('possible-stack-trace-disclosure'));
+    assert.ok(ids.includes('possible-directory-listing'));
+    assert.ok(ids.includes('possible-phpinfo-disclosure'));
+  });
+
   it('ignores binary and unsupported content types', () => {
     assert.deepEqual(
       analyzePossibleSecretExposure('ghp_' + 'A'.repeat(36), 'image/png'),
