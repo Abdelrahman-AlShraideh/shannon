@@ -227,6 +227,14 @@ describe('Safe HTTP Client', () => {
       client('https://example.com/', scope, { timeoutMs: 0 }),
       { code: 'REQUEST_FAILED' },
     );
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 120_001 }),
+      { code: 'REQUEST_FAILED' },
+    );
+    await assert.rejects(
+      client('https://example.com/', scope, { maxResponseBytes: 10_000_001 }),
+      { code: 'REQUEST_FAILED' },
+    );
   });
 
   it('rejects targets outside scope before transport', async () => {
