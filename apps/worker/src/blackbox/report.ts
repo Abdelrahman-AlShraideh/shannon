@@ -183,6 +183,21 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     }
   }
 
+  lines.push('', '## Advertised HTTP Methods', '');
+  const methodPages = report.pages.filter(page => page.allowedMethods !== undefined);
+  if (methodPages.length === 0) {
+    lines.push('Not probed. Re-run with the opt-in OPTIONS probe to collect the Allow header.', '');
+  } else {
+    lines.push('| URL | Allow |');
+    lines.push('| --- | --- |');
+    for (const page of methodPages) {
+      lines.push(
+        `| ${markdownCell(page.url)} | ${(page.allowedMethods ?? []).join(', ') || 'No Allow header'} |`,
+      );
+    }
+    lines.push('');
+  }
+
   lines.push('', '## Request Failures', '');
   if (report.failures.length === 0) {
     lines.push('None.', '');
