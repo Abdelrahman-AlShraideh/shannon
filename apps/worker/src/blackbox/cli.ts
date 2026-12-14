@@ -65,12 +65,21 @@ async function readBoundedRegularFile(
     if (requirePrivatePermissions && process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
       throw new Error(`${label} permissions are too broad; run chmod 600 on the file.`);
     }
-    const buffer = Buffer.alloc(maxBytes + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > maxBytes) {
-      throw new Error(`${label} must be a regular file no larger than ${maxBytes} bytes.`);
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let position = 0;
+    while (totalBytes <= maxBytes) {
+      const buffer = Buffer.alloc(Math.min(64_000, maxBytes + 1 - totalBytes));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      totalBytes += bytesRead;
+      position += bytesRead;
+      if (totalBytes > maxBytes) {
+        throw new Error(`${label} must be a regular file no larger than ${maxBytes} bytes.`);
+      }
+      chunks.push(buffer.subarray(0, bytesRead));
     }
-    return buffer.subarray(0, bytesRead).toString('utf8');
+    return Buffer.concat(chunks).toString('utf8');
   } finally {
     await handle.close();
   }
