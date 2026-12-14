@@ -49,6 +49,7 @@ export async function runBlackboxAssessment(
     }),
     ...(options.probeOptions !== undefined && { probeOptions: options.probeOptions }),
     ...(options.discoverSitemaps !== undefined && { discoverSitemaps: options.discoverSitemaps }),
+    ...(options.discoverScripts !== undefined && { discoverScripts: options.discoverScripts }),
     ...(options.headers !== undefined && { headers: options.headers }),
   };
 
