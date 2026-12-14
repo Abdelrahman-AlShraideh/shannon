@@ -66,9 +66,15 @@ const SENSITIVE_PATH_MARKERS = new Set([
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
-    for (const key of [...url.searchParams.keys()]) {
-      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key)) {
-        url.searchParams.set(key, '[REDACTED]');
+    const queryEntries = [...url.searchParams.entries()];
+    if (queryEntries.length > 0) {
+      url.search = '';
+      for (const [key] of queryEntries) {
+        const safeKey = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key) ||
+          !/^[a-z0-9_.-]{1,64}$/iu.test(key)
+          ? '[REDACTED]'
+          : key;
+        url.searchParams.append(safeKey, '[REDACTED]');
       }
     }
     const segments = url.pathname.split('/');
@@ -222,7 +228,8 @@ export function createOpenAiCompatibleTriage(
             url: redactUrl(reference.url),
             ...(reference.parameters !== undefined && {
               parameters: reference.parameters.map(parameter =>
-                /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(parameter)
+                /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(parameter) ||
+                !/^[a-z0-9_.-]{1,64}$/iu.test(parameter)
                   ? '[REDACTED]'
                   : parameter,
               ),
