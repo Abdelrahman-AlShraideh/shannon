@@ -13,9 +13,11 @@ import {
   type SarifLog,
 } from './report.js';
 import { safeHttpRequest } from './safe-http-client.js';
+import type { AiTriageProvider, AiTriageResult } from './ai-triage.js';
 
 export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
+  readonly aiTriageProvider?: AiTriageProvider;
 }
 
 export interface BlackboxAssessmentResult {
@@ -23,6 +25,7 @@ export interface BlackboxAssessmentResult {
   readonly report: BlackboxReport;
   readonly markdown: string;
   readonly sarif: SarifLog;
+  readonly aiTriage?: AiTriageResult;
 }
 
 /**
@@ -47,12 +50,16 @@ export async function runBlackboxAssessment(
   };
 
   const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
-  const report = createBlackboxReport(crawl, options.generatedAt);
+  const aiTriage = options.aiTriageProvider
+    ? await options.aiTriageProvider.analyze(crawl)
+    : undefined;
+  const report = createBlackboxReport(crawl, options.generatedAt, aiTriage);
 
   return {
     crawl,
     report,
     markdown: renderMarkdownReport(report),
     sarif: renderSarifReport(report),
+    ...(aiTriage !== undefined && { aiTriage }),
   };
 }
