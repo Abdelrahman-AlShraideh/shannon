@@ -35,6 +35,7 @@ export {
   crawlTarget,
   extractHtmlLinks,
   extractHtmlReferences,
+  extractJavaScriptReferences,
   type DiscoveredReference,
   type DiscoveredReferenceKind,
   type CrawlFailure,
