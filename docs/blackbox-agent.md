@@ -59,6 +59,21 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-results
 ```
 
+## Optional AI triage
+
+AI triage is opt-in and uses an OpenAI-compatible Chat Completions endpoint. Configure:
+
+```bash
+export OPENAI_API_KEY="your-provider-key"
+export OPENAI_MODEL="your-compatible-model"
+# Optional for a compatible gateway or local loopback model:
+export OPENAI_BASE_URL="https://api.openai.com/v1"
+```
+
+Then add `--ai-triage` to the `pnpm blackbox` command. Remote provider URLs must use HTTPS; HTTP is accepted only for loopback local models. AI triage receives redacted URLs, endpoint metadata, and deterministic observations—not response bodies, cookies, or form values. Query parameters with common secret/token/auth names are redacted before sending.
+
+AI output is labeled as hypotheses with confidence and severity estimates. It is not exploit verification, must not be reported as a confirmed vulnerability, and is excluded from SARIF results until independently validated. The model is instructed to treat all target-derived metadata as untrusted input.
+
 The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. The CLI refuses to reuse an existing output directory. Report URLs redact common sensitive query parameter values (for example tokens, passwords, API keys, session identifiers, and auth codes). This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
 
 ## Current module capabilities
