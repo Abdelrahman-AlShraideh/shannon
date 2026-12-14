@@ -49,6 +49,19 @@ describe('HTML link extraction', () => {
     assert.deepEqual(links, ['https://example.com/x']);
   });
 
+  it('resolves relative references against the document base href', () => {
+    const references = extractHtmlReferences(
+      '<base href="/app/"><a href="users">Users</a><form action="search"><input name="q"></form><script src="assets/app.js"></script>',
+      'https://example.com/index.html',
+    );
+
+    assert.deepEqual(references, [
+      { url: 'https://example.com/app/users', kind: 'navigation' },
+      { url: 'https://example.com/app/search', kind: 'form', method: 'GET', parameters: ['q'] },
+      { url: 'https://example.com/app/assets/app.js', kind: 'script' },
+    ]);
+  });
+
   it('records forms, scripts, and API route references without submitting or fetching them', () => {
     const references = extractHtmlReferences(
       '<form action="/search" method="post"><input name="q"><input name="page" type="number"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
