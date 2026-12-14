@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
@@ -18,6 +18,7 @@ interface CliOptions {
   readonly probeOptions: boolean;
   readonly aiTriage: boolean;
   readonly discoverSitemaps: boolean;
+  readonly headersFile?: string;
 }
 
 function printHelp(): void {
@@ -29,6 +30,7 @@ Usage:
 Required:
   --url <url>                  Starting URL
   --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
+  --headers-file <path>        Optional private JSON file with approved auth headers (HTTPS only)
   --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
@@ -76,7 +78,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let discoverSitemaps = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-response-bytes',
+    '--timeout-ms', '--max-response-bytes', '--headers-file',
   ]);
   const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps']);
   const authorizationFlag = '--confirm-authorized';
@@ -141,6 +143,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     probeOptions,
     aiTriage,
     discoverSitemaps,
+    ...(values.get('--headers-file') !== undefined && {
+      headersFile: path.resolve(values.get('--headers-file')!),
+    }),
   };
 }
 
@@ -157,6 +162,23 @@ async function main(): Promise<void> {
   }
 
   const scope = rawScope as BlackboxScope;
+  let authHeaders: Record<string, string> | undefined;
+  if (options.headersFile) {
+    const headerStats = await stat(options.headersFile);
+    if (process.platform !== 'win32' && (headerStats.mode & 0o077) !== 0) {
+      throw new Error('Headers file permissions are too broad; run chmod 600 on the file.');
+    }
+    const parsedHeaders: unknown = JSON.parse(await readFile(options.headersFile, 'utf8'));
+    if (
+      parsedHeaders === null ||
+      typeof parsedHeaders !== 'object' ||
+      Array.isArray(parsedHeaders) ||
+      Object.values(parsedHeaders).some(value => typeof value !== 'string')
+    ) {
+      throw new Error('Headers file must contain a JSON object with string values.');
+    }
+    authHeaders = parsedHeaders as Record<string, string>;
+  }
   const scopeDecision = validateTargetUrl(options.url, scope);
   if (!scopeDecision.allowed) {
     throw new Error(`Target rejected by scope policy: ${scopeDecision.code}`);
@@ -179,6 +201,7 @@ async function main(): Promise<void> {
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
     discoverSitemaps: options.discoverSitemaps,
+    ...(authHeaders !== undefined && { headers: authHeaders }),
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
