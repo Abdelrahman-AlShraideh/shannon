@@ -23,7 +23,7 @@ describe('Passive security header analysis', () => {
 
   it('recognizes CSP frame-ancestors and nosniff protections', () => {
     const findings = analyzeSecurityHeaders({
-      'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+      'content-security-policy': "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': 'strict-origin-when-cross-origin',
@@ -32,6 +32,17 @@ describe('Passive security header analysis', () => {
     }, { isHttps: true });
 
     assert.deepEqual(findings, []);
+  });
+
+  it('reports unsafe script sources and missing CSP hardening directives', () => {
+    const findings = analyzeSecurityHeaders({
+      'content-security-policy': "default-src *; script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    }, { isHttps: true });
+    const ids = findings.map(finding => finding.id);
+
+    assert.ok(ids.includes('csp-unsafe-script-sources'));
+    assert.ok(ids.includes('csp-object-src-not-none'));
+    assert.ok(ids.includes('csp-base-uri-missing'));
   });
 
   it('flags a wildcard frame-ancestors directive', () => {
