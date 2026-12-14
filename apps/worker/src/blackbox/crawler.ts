@@ -244,7 +244,7 @@ export async function crawlTarget(
         maxRedirects: 2,
       });
       const robotsText = robotsResponse.body.toString('utf8');
-      sitemapCandidates = [...robotsText.matchAll(/^\\s*sitemap\\s*:\\s*(\\S+)\\s*$/gimu)]
+      sitemapCandidates = [...robotsText.matchAll(/^\s*sitemap\s*:\s*(\S+)\s*$/gimu)]
         .map(match => match[1] ?? '')
         .filter(Boolean)
         .slice(0, 3);
@@ -278,7 +278,7 @@ export async function crawlTarget(
           maxRedirects: 2,
         });
         const xml = sitemapResponse.body.toString('utf8');
-        const locations = [...xml.matchAll(/<loc\\b[^>]*>([\\s\\S]*?)<\\/loc\\s*>/giu)]
+        const locations = [...xml.matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc\s*>/giu)]
           .map(match => (match[1] ?? '').replace(/&amp;/giu, '&').trim())
           .filter(Boolean)
           .slice(0, 100);
