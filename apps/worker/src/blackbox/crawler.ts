@@ -48,6 +48,7 @@ export interface CrawlResult {
   readonly failures: readonly CrawlFailure[];
   readonly discoveredUrls: readonly string[];
   readonly sitemapUrls: readonly string[];
+  readonly robotsDisallowedPaths: readonly string[];
 }
 
 export type SafeRequest = typeof safeHttpRequest;
@@ -230,6 +231,7 @@ export async function crawlTarget(
   const failures: CrawlFailure[] = [];
   const discoveredUrls = new Set<string>();
   const sitemapUrls = new Set<string>();
+  const robotsDisallowedPaths = new Set<string>();
 
   if (limits.discoverSitemaps) {
     const origin = new URL(startDecision.normalizedUrl).origin;
@@ -244,6 +246,9 @@ export async function crawlTarget(
         maxRedirects: 2,
       });
       const robotsText = robotsResponse.body.toString('utf8');
+      for (const match of robotsText.matchAll(/^\\s*disallow\\s*:\\s*(\\/[^\\s]*)\\s*$/gimu)) {
+        if (match[1]) robotsDisallowedPaths.add(match[1]);
+      }
       sitemapCandidates = [...robotsText.matchAll(/^\s*sitemap\s*:\s*(\S+)\s*$/gimu)]
         .map(match => match[1] ?? '')
         .filter(Boolean)
@@ -442,5 +447,6 @@ export async function crawlTarget(
     failures,
     discoveredUrls: [...discoveredUrls].sort(),
     sitemapUrls: [...sitemapUrls].sort(),
+    robotsDisallowedPaths: [...robotsDisallowedPaths].sort(),
   };
 }
