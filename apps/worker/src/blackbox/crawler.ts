@@ -107,6 +107,10 @@ function resolveReference(
  */
 export function extractHtmlReferences(html: string, baseUrl: string): DiscoveredReference[] {
   const references = new Map<string, DiscoveredReference>();
+  const baseTag = /<base\b[^>]*>/iu.exec(html)?.[0];
+  const effectiveBaseUrl = baseTag
+    ? resolveReference(readAttribute(baseTag, 'href'), effectiveBaseUrl, 'navigation')?.url ?? baseUrl
+    : baseUrl;
 
   const add = (reference: DiscoveredReference | undefined): void => {
     if (!reference) return;
@@ -116,14 +120,14 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
 
   for (const match of html.matchAll(/<a\b[^>]*>/giu)) {
     const tag = match[0];
-    add(resolveReference(readAttribute(tag, 'href'), baseUrl, 'navigation'));
+    add(resolveReference(readAttribute(tag, 'href'), effectiveBaseUrl, 'navigation'));
   }
 
   for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form\s*>/giu)) {
     const tag = `<form ${match[1] ?? ''}>`;
     const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
     const reference = resolveReference(
-      readAttribute(tag, 'action') ?? baseUrl,
+      readAttribute(tag, 'action') ?? effectiveBaseUrl,
       baseUrl,
       'form',
       method,
@@ -142,7 +146,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
   }
 
   for (const match of html.matchAll(/<script\b[^>]*>/giu)) {
-    add(resolveReference(readAttribute(match[0], 'src'), baseUrl, 'script'));
+    add(resolveReference(readAttribute(match[0], 'src'), effectiveBaseUrl, 'script'));
   }
 
   const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
