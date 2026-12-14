@@ -134,6 +134,32 @@ pnpm --filter @shannon/worker run check
 
 The test script compiles the worker and runs every compiled blackbox `node:test` suite.
 
+## Optional ARTEX active-assessment handoff
+
+The standalone tool can submit its local discovery report to the separate ARTEX service, which then creates a coverage-mode web/API task. Configure the ARTEX service URL and either a session token or login credentials:
+
+```bash
+export ARTEX_BASE_URL="https://your-artex-host"
+# Use one authentication method:
+export ARTEX_TOKEN="your-session-token"
+# or:
+export ARTEX_USERNAME="ARTEX"
+export ARTEX_PASSWORD="your-admin-password"
+```
+
+Submit only when the target is explicitly authorized:
+
+```bash
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --artex-submit \
+  --artex-confirm-domain-egress \
+  --out ./blackbox-results
+```
+
+**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward the local authenticated-crawl headers or their values to ARTEX. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
+
 ## Known limitations before production use
 
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
