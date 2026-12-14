@@ -126,7 +126,7 @@ describe('Scope-aware crawler', () => {
           url,
           statusCode: 200,
           headers: { 'content-type': 'text/plain' },
-          body: Buffer.from('User-agent: *\nSitemap: /sitemap.xml'),
+          body: Buffer.from('User-agent: *\nDisallow: /private\nSitemap: /sitemap.xml'),
           redirects: 0,
         };
       }
@@ -135,7 +135,7 @@ describe('Scope-aware crawler', () => {
           url,
           statusCode: 200,
           headers: { 'content-type': 'application/xml' },
-          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url><url><loc>https://outside.example/hidden</loc></url></urlset>'),
+          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url><url><loc>https://example.com/private/secret</loc></url><url><loc>https://outside.example/hidden</loc></url></urlset>'),
           redirects: 0,
         };
       }
@@ -152,7 +152,9 @@ describe('Scope-aware crawler', () => {
     assert.ok(requested.includes('https://example.com/sitemap.xml'));
     assert.ok(requested.includes('https://example.com/public'));
     assert.ok(!requested.includes('https://outside.example/hidden'));
+    assert.ok(!requested.includes('https://example.com/private/secret'));
     assert.deepEqual(result.sitemapUrls, ['https://example.com/public']);
+    assert.deepEqual(result.robotsDisallowedPaths, ['/private']);
   });
 
   it('honors page and depth limits', async () => {
