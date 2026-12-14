@@ -126,7 +126,7 @@ describe('Scope-aware crawler', () => {
           url,
           statusCode: 200,
           headers: { 'content-type': 'text/plain' },
-          body: Buffer.from('User-agent: *\\nSitemap: /sitemap.xml'),
+          body: Buffer.from('User-agent: *\nSitemap: /sitemap.xml'),
           redirects: 0,
         };
       }
