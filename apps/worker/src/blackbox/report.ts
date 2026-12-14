@@ -82,6 +82,12 @@ function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'erro
   return 'note';
 }
 
+function markdownInline(value: string): string {
+  return value
+    .replace(/[\\r\\n]+/gu, ' ')
+    .replace(/([\\\\`*_{}\\[\\]()#+.!|>])/gu, '\\\\$1');
+}
+
 function markdownCell(value: string): string {
   return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');
 }
@@ -179,15 +185,15 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     );
     for (const hypothesis of report.aiTriage.hypotheses) {
       lines.push(
-        `### ${hypothesis.title}`,
+        `### ${markdownInline(hypothesis.title)}`,
         '',
         `- Status: ${hypothesis.status}`,
         `- Category: ${hypothesis.category}`,
         `- Severity estimate: ${hypothesis.severity}`,
         `- Confidence estimate: ${hypothesis.confidence}`,
-        `- Rationale: ${hypothesis.rationale}`,
+        `- Rationale: ${markdownInline(hypothesis.rationale)}`,
         `- Evidence URLs: ${hypothesis.evidenceUrls.map(markdownCell).join(', ')}`,
-        `- Safe verification: ${hypothesis.safeVerification}`,
+        `- Safe verification: ${markdownInline(hypothesis.safeVerification)}`,
         '',
       );
     }
