@@ -93,10 +93,20 @@ describe('OpenAI-compatible AI triage', () => {
     });
 
     await provider.analyze(sensitiveCrawl);
-    assert.ok(!requestBody.includes('"api_key"'));
-    assert.ok(!requestBody.includes('"session_id"'));
-    assert.ok(requestBody.includes('"[REDACTED]"'));
-    assert.ok(requestBody.includes('"page"'));
+    const request = JSON.parse(requestBody) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = request.messages.find(message => message.role === 'user');
+    assert.ok(userMessage);
+    const evidence = JSON.parse(userMessage.content) as {
+      pages: Array<{ references: Array<{ parameters?: string[] }> }>;
+    };
+
+    assert.deepEqual(evidence.pages[0]?.references[0]?.parameters, [
+      '[REDACTED]',
+      '[REDACTED]',
+      'page',
+    ]);
   });
 
   it('rejects model hypotheses that cite unknown URLs', async () => {
