@@ -46,7 +46,7 @@ export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpC
         throw new Error('Playwright storage-state file must not be a symlink.');
       }
     } catch {
-      throw new Error('Playwright storage-state file must be a regular, non-symlink file no larger than 1 MB.');
+      throw new Error('Playwright storage-state file must be a regular file (symlinks are not allowed) no larger than 1 MB.');
     }
   }
   const flags = process.platform === 'win32'
@@ -56,7 +56,7 @@ export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpC
   try {
     handle = await open(filePath, flags);
   } catch {
-    throw new Error('Playwright storage-state file must be a regular, non-symlink file no larger than 1 MB.');
+    throw new Error('Playwright storage-state file must be a regular file (symlinks are not allowed) no larger than 1 MB.');
   }
 
   try {
