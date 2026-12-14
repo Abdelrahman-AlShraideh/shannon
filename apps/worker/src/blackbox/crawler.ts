@@ -13,6 +13,7 @@ export interface CrawlOptions {
   readonly maxResponseBytes?: number;
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
@@ -193,6 +194,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
+    headers: options.headers ?? {},
   };
 
   if (
@@ -207,6 +209,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     normalized.timeoutMs > 120_000 ||
     typeof normalized.probeOptions !== 'boolean' ||
     typeof normalized.discoverSitemaps !== 'boolean' ||
+    normalized.headers === null || typeof normalized.headers !== 'object' || Array.isArray(normalized.headers) ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
     normalized.maxResponseBytes > 10_000_000
@@ -253,6 +256,7 @@ export async function crawlTarget(
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
         maxRedirects: 2,
+        headers: limits.headers,
       });
       const robotsText = robotsResponse.body.toString('utf8');
       for (const match of robotsText.matchAll(/^\s*disallow\s*:\s*(\/[^\s]*)\s*$/gimu)) {
@@ -290,6 +294,7 @@ export async function crawlTarget(
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
           maxRedirects: 2,
+          headers: limits.headers,
         });
         const xml = sitemapResponse.body.toString('utf8');
         const locations = [...xml.matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc\s*>/giu)]
@@ -357,6 +362,7 @@ export async function crawlTarget(
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: limits.maxResponseBytes,
           maxRedirects: 3,
+          headers: limits.headers,
         });
         const methodAnalysis = analyzeAllowedMethods(optionsResponse.headers);
         allowedMethods = methodAnalysis.methods;
