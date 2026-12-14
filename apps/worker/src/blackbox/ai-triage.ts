@@ -61,7 +61,7 @@ function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
     for (const key of [...url.searchParams.keys()]) {
-      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code)/iu.test(key)) {
+      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key)) {
         url.searchParams.set(key, '[REDACTED]');
       }
     }
