@@ -98,6 +98,15 @@ The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1
 
 The blackbox test workflow builds the worker, runs the compiled `node:test` suites under `apps/worker/src/blackbox`, and runs the worker TypeScript check.
 
+## Run the blackbox test suite
+
+```bash
+pnpm --filter @shannon/worker run test:blackbox
+pnpm --filter @shannon/worker run check
+```
+
+The test script compiles the worker and runs every compiled blackbox `node:test` suite.
+
 ## Known limitations before CLI integration
 
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
