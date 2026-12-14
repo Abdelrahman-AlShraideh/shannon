@@ -55,7 +55,7 @@ describe('OpenAI-compatible AI triage', () => {
           severity: 'medium',
           confidence: 'low',
           rationale: 'An API route was discovered, but no authorization behavior was tested.',
-          evidenceUrls: ['https://example.com/api/users?api_key=%5BREDACTED%5D'],
+          evidenceUrls: ['https://example.com/api/users?%5BREDACTED%5D=%5BREDACTED%5D'],
           safeVerification: 'Review access-control requirements and verify with designated test accounts.',
         }],
       }));
@@ -197,7 +197,7 @@ describe('OpenAI-compatible AI triage', () => {
       pages: [{
         ...crawl.pages[0]!,
         references: Array.from({ length: 2_000 }, (_, index) => ({
-          url: `https://example.com/api/${index}?data=${'x'.repeat(300)}`,
+          url: `https://example.com/api/${'x'.repeat(300)}/${index}`,
           kind: 'api-reference' as const,
         })),
       }],
