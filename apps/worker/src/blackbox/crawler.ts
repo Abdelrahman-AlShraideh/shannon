@@ -115,25 +115,19 @@ export function extractJavaScriptReferences(script: string, baseUrl: string): Di
     references.set(key, reference);
   };
 
-  const apiPattern = /([\"'])(\\/(?:api(?:\\/|$)|graphql(?:\\/|$)|rest(?:\\/|$)|v\\d+\\/)[^\"'\\s<>]*)\\1/giu;
+  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
   for (const match of script.matchAll(apiPattern)) {
     add(resolveReference(match[2], baseUrl, 'api-reference'));
   }
-  const fetchPattern = /\\bfetch\\s*\\(\\s*(['\"])([^'\"\\r\\n]+)\\1(?:\\s*,\\s*([^)]{1,1000}))?/giu;
-  for (const match of script.matchAll(fetchPattern)) {
+  for (const match of script.matchAll(/\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1/giu)) {
     const raw = match[2] ?? '';
-    const optionsText = match[3];
-    const methodMatch = optionsText
-      ? /\\bmethod\\s*:\\s*(['\"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\1/iu.exec(optionsText)
-      : undefined;
-    const method = optionsText === undefined ? 'GET' : methodMatch?.[2]?.toUpperCase();
-    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', method));
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', 'GET'));
   }
-  for (const match of script.matchAll(/\\baxios\\.(get|post|put|patch|delete|head|options)\\s*\\(\\s*(['\"])([^'\"\\r\\n]+)\\2/giu)) {
+  for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
     const raw = match[3] ?? '';
     if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
   }
-  for (const match of script.matchAll(/\\.open\\s*\\(\\s*(['\"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\1\\s*,\\s*(['\"])([^'\"\\r\\n]+)\\3/giu)) {
+  for (const match of script.matchAll(/\.open\s*\(\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*(['"])([^'"\r\n]+)\3/giu)) {
     const raw = match[4] ?? '';
     if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[2] ?? 'GET').toUpperCase()));
   }
