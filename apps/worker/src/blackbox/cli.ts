@@ -17,6 +17,7 @@ interface CliOptions {
   readonly maxResponseBytes: number;
   readonly probeOptions: boolean;
   readonly aiTriage: boolean;
+  readonly discoverSitemaps: boolean;
 }
 
 function printHelp(): void {
@@ -37,6 +38,7 @@ Options:
   --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
+  --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
   --help                       Show this help
 
@@ -71,11 +73,12 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   const values = new Map<string, string>();
   let probeOptions = false;
   let aiTriage = false;
+  let discoverSitemaps = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--ai-triage']);
+  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -85,9 +88,12 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       if (flag === '--probe-options') {
         if (probeOptions) throw new Error('Option --probe-options was supplied more than once');
         probeOptions = true;
-      } else {
+      } else if (flag === '--ai-triage') {
         if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
         aiTriage = true;
+      } else {
+        if (discoverSitemaps) throw new Error('Option --discover-sitemaps was supplied more than once');
+        discoverSitemaps = true;
       }
       continue;
     }
@@ -134,6 +140,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     ),
     probeOptions,
     aiTriage,
+    discoverSitemaps,
   };
 }
 
@@ -171,6 +178,7 @@ async function main(): Promise<void> {
     timeoutMs: options.timeoutMs,
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
+    discoverSitemaps: options.discoverSitemaps,
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
