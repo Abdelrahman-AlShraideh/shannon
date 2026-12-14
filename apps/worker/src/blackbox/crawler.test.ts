@@ -74,6 +74,18 @@ describe('HTML link extraction', () => {
       { url: 'https://example.com/api/v1/users', kind: 'api-reference' },
     ]);
   });
+  it('extracts static fetch, axios, and XMLHttpRequest API calls from inline SPA scripts', () => {
+    const references = extractHtmlReferences(
+      "<script>fetch('/api/profile'); axios.post('/graphql', {}); request.open('GET', '/v1/catalog'); fetch(`/api/users/${userId}`);</script>",
+      'https://example.com/app/',
+    );
+
+    assert.deepEqual(references, [
+      { url: 'https://example.com/api/profile', kind: 'api-reference', method: 'GET' },
+      { url: 'https://example.com/graphql', kind: 'api-reference', method: 'POST' },
+      { url: 'https://example.com/v1/catalog', kind: 'api-reference', method: 'GET' },
+    ]);
+  });
 });
 
 describe('Scope-aware crawler', () => {
