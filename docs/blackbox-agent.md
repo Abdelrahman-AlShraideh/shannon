@@ -60,6 +60,30 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-results
 ```
 
+## Optional authenticated crawling
+
+For an authorized authenticated assessment, create a local JSON file containing only the required request headers:
+
+```json
+{
+  "Authorization": "Bearer REPLACE_WITH_TEST_TOKEN",
+  "Cookie": "session=REPLACE_WITH_TEST_SESSION"
+}
+```
+
+Restrict its permissions and pass it to the CLI:
+
+```bash
+chmod 600 ./blackbox-headers.json
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --headers-file ./blackbox-headers.json \
+  --out ./blackbox-auth-results
+```
+
+Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+
 ## Optional AI triage
 
 AI triage is opt-in and uses an OpenAI-compatible Chat Completions endpoint. Configure:
