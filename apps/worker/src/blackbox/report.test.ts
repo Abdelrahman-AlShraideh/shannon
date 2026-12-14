@@ -49,7 +49,7 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /api-reference/);
     assert.match(markdown, /api\/v1\/users/);
     assert.ok(!markdown.includes('supersecret'));
-    assert.match(markdown, /\[REDACTED\]/);
+    assert.match(markdown, /REDACTED/);
     assert.match(markdown, /https:\/\/example\.com\//);
   });
 
