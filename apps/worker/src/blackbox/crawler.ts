@@ -298,7 +298,7 @@ export async function crawlTarget(
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
-            if (!queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
+            if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
               queued.add(url);
               queue.push({ url, depth: 1 });
             }
