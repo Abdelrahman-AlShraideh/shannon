@@ -116,6 +116,7 @@ import {
 } from '../blackbox/assessment.js';
 import { loadPlaywrightCookies } from '../blackbox/playwright-storage-state.js';
 import type { BlackboxScope } from '../blackbox/scope.js';
+import { syncFindingStore } from '../blackbox/findings-store.js';
 import { createActivityLogger } from './activity-logger.js';
 import type {
   AgentMetrics,
@@ -1213,6 +1214,11 @@ export async function runBlackboxAssessmentActivity(
       await atomicWrite(outputPath, contents);
       if (process.platform !== 'win32') await fs.chmod(outputPath, 0o600);
     }
+    await syncFindingStore(
+      path.join(outputDirectory, 'findings.json'),
+      result.report,
+      result.report.generatedAt,
+    );
 
     logger.info('Blackbox assessment completed', {
       pagesVisited: result.report.summary.pagesVisited,
