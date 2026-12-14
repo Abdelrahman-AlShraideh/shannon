@@ -85,6 +85,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions and parameter names, script URLs, and common API route references as passive inventory; it does not submit forms, execute JavaScript, or fetch script assets.
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP script/object/base-uri directives, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
 - `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
+- `transport-security.ts`: observes HTTPS-to-HTTP downgrade redirects and HTTP script/form references on HTTPS pages.
 - `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
 - `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional AI triage, and report rendering.
