@@ -517,7 +517,7 @@ export function createSafeHttpClient(
           );
         }
 
-        if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(nextUrl)) {
+        if (hasCredentials && isPotentiallyStateChangingUrl(nextUrl)) {
           throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked during authenticated request.');
         }
 
