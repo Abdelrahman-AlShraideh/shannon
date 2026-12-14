@@ -260,11 +260,11 @@ async function main(): Promise<void> {
         report: result.report,
         timeoutSeconds: options.artexTimeoutSeconds,
       });
-      process.stdout.write(`ARTEX task created: #${artexResult.taskId} (scope ${artexResult.scopeKind} ${artexResult.targetHost}, operator-approved row #${artexResult.scopeId}).\\n`);
-      process.stdout.write(`ARTEX tasks: ${artexResult.tasksUrl}\\n`);
+      process.stdout.write(`ARTEX task created: #${artexResult.taskId} (scope ${artexResult.scopeKind} ${artexResult.targetHost}, operator-approved row #${artexResult.scopeId}).\n`);
+      process.stdout.write(`ARTEX tasks: ${artexResult.tasksUrl}\n`);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown ARTEX integration error.';
-      process.stderr.write(`ARTEX submission failed; local reports were preserved: ${message}\\n`);
+      process.stderr.write(`ARTEX submission failed; local reports were preserved: ${message}\n`);
       process.exitCode = 4;
     }
   }
