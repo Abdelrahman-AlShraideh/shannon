@@ -55,6 +55,21 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /https:\/\/example\.com\//);
   });
 
+  it('redacts token-like path segments as well as query parameters', () => {
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'https://example.com/reset/supersecret-path-token',
+      pages: [{
+        ...crawl.pages[0]!,
+        url: 'https://example.com/reset/supersecret-path-token',
+      }],
+    };
+    const report = createBlackboxReport(sensitiveCrawl);
+
+    assert.ok(!JSON.stringify(report).includes('supersecret-path-token'));
+    assert.ok(JSON.stringify(report).includes('[REDACTED]'));
+  });
+
   it('renders a SARIF 2.1.0 log with stable rule identifiers and locations', () => {
     const sarif = renderSarifReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
 
