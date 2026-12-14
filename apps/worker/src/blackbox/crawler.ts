@@ -127,7 +127,8 @@ export function extractJavaScriptReferences(script: string, baseUrl: string): Di
       ? /\bmethod\s*:\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1/iu.exec(optionsText)
       : undefined;
     const method = optionsText === undefined ? 'GET' : methodMatch?.[2]?.toUpperCase();
-    if (!raw.includes('
+    add(resolveReference(raw, baseUrl, 'api-reference', method));
+  }
   for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
     const raw = match[3] ?? '';
     if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
