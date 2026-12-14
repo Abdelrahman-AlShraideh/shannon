@@ -1,0 +1,139 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  crawlTarget,
+  extractHtmlLinks,
+  type SafeRequest,
+} from './crawler.js';
+import type { BlackboxScope } from './scope.js';
+import type { SafeHttpResponse } from './safe-http-client.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['example.com'],
+  excludedHosts: [],
+  allowedPorts: [80, 443],
+  excludedPaths: ['/logout', '/admin'],
+};
+
+function htmlResponse(url: string, html: string): SafeHttpResponse {
+  return {
+    url,
+    statusCode: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+    body: Buffer.from(html),
+    redirects: 0,
+  };
+}
+
+describe('HTML link extraction', () => {
+  it('resolves relative links, decodes HTML entities, and ignores non-HTTP schemes', () => {
+    const links = extractHtmlLinks(
+      '<a href="/account">Account</a><a href="../help?a=1&amp;b=2">Help</a><a href="javascript:alert(1)">bad</a><a href="#section">same page</a>',
+      'https://example.com/docs/index.html',
+    );
+
+    assert.deepEqual(links, [
+      'https://example.com/account',
+      'https://example.com/help?a=1&b=2',
+    ]);
+  });
+
+  it('ignores malformed links and deduplicates equivalent hrefs', () => {
+    const links = extractHtmlLinks(
+      '<a href="/x">one</a><a href="/x#part">two</a><a href="http://[invalid">bad</a>',
+      'https://example.com/',
+    );
+
+    assert.deepEqual(links, ['https://example.com/x']);
+  });
+});
+
+describe('Scope-aware crawler', () => {
+  it('crawls only in-scope links and never fetches excluded paths', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+
+      if (url === 'https://example.com/') {
+        return htmlResponse(url,
+          '<title>Home</title><a href="/about">About</a><a href="https://outside.example/">Outside</a><a href="/logout">Logout</a>');
+      }
+
+      return htmlResponse(url, '<title>About</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 10,
+      maxDepth: 2,
+    }, request);
+
+    assert.deepEqual(requested, [
+      'https://example.com/',
+      'https://example.com/about',
+    ]);
+    assert.equal(result.pages.length, 2);
+    assert.equal(result.pages[0]?.title, 'Home');
+    assert.deepEqual(result.discoveredUrls, ['https://example.com/about']);
+    assert.equal(result.failures.length, 0);
+  });
+
+  it('honors page and depth limits', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+      const pathname = new URL(url).pathname;
+      const next = pathname === '/' ? '/a' : pathname === '/a' ? '/b' : '/c';
+      return htmlResponse(url, `<a href="${next}">next</a>`);
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 2,
+      maxDepth: 5,
+    }, request);
+
+    assert.equal(requested.length, 2);
+    assert.equal(result.pages.length, 2);
+    assert.ok(!requested.includes('https://example.com/c'));
+  });
+
+  it('records request failures and continues with queued pages', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+      if (url.endsWith('/')) throw Object.assign(new Error('simulated failure'), { code: 'REQUEST_FAILED' });
+      return htmlResponse(url, '<title>Recovered</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 1,
+    }, request);
+
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0]?.code, 'REQUEST_FAILED');
+    assert.equal(requested.length, 1);
+  });
+
+  it('rejects an out-of-scope start URL before making a request', async () => {
+    let called = false;
+    const request: SafeRequest = async () => {
+      called = true;
+      return htmlResponse('https://example.com/', '');
+    };
+
+    await assert.rejects(
+      crawlTarget('https://outside.example/', scope, {}, request),
+      /Crawl start URL rejected by scope/,
+    );
+    assert.equal(called, false);
+  });
+
+  it('rejects invalid crawler limits', async () => {
+    const request: SafeRequest = async () => htmlResponse('https://example.com/', '');
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { maxPages: 101 }, request),
+      /Invalid crawl limits/,
+    );
+  });
+});
