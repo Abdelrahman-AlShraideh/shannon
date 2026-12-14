@@ -1,6 +1,6 @@
 # Experimental Blackbox Agent Building Blocks
 
-This document describes the experimental blackbox safety and reconnaissance modules being developed in this fork. They are separate from Shannon's existing source-assisted pentest workflow and are exposed through a standalone experimental CLI.
+This document describes the experimental Blackbox safety and reconnaissance modules in this fork. They are available through a standalone CLI and as an opt-in durable activity inside Shannon's Temporal workflow.
 
 ## Safety model
 
@@ -84,6 +84,20 @@ pnpm blackbox --url https://staging.example.com \
 ```
 
 Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. When auth headers are configured, common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+
+## Run Blackbox inside the Shannon Temporal workflow
+
+The main Shannon worker can optionally run the passive Blackbox assessment after its browser authentication validation and before the source-assisted recon/vulnerability phases. This keeps the session file within the same workflow lifetime and lets Temporal track/retry the activity.
+
+```bash
+pnpm temporal:worker https://staging.example.com /absolute/path/to/workspace \
+  --task-queue shannon-blackbox-run \
+  --blackbox
+```
+
+The activity pins scope to the exact hostname and port from the supplied target URL, caps the crawl at 25 pages and depth 2, limits each request to 10 seconds and 1 MB, and enables bounded sitemap and same-origin JavaScript discovery. It uses cookies from Shannon's private Playwright `auth-state.json` when present; only the cookie portion is replayed over HTTPS. LocalStorage is not replayed. If no authentication is configured, the assessment runs without cookies.
+
+Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private file permissions on POSIX systems. The option is opt-in; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
 
 ## Reuse Playwright authentication cookies
 
