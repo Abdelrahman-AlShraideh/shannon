@@ -82,9 +82,9 @@ describe('HTML link extraction', () => {
 
     assert.deepEqual(references, [
       { url: 'https://example.com/api/profile', kind: 'api-reference', method: 'GET' },
+      { url: 'https://example.com/api/update', kind: 'api-reference', method: 'POST' },
       { url: 'https://example.com/graphql', kind: 'api-reference', method: 'POST' },
       { url: 'https://example.com/v1/catalog', kind: 'api-reference', method: 'GET' },
-      { url: 'https://example.com/api/update', kind: 'api-reference', method: 'POST' },
     ]);
   });
 });
