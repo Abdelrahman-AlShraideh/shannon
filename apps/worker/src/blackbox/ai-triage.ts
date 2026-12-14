@@ -208,6 +208,7 @@ export function createOpenAiCompatibleTriage(
         body: JSON.stringify({
           model: options.model,
           temperature: 0,
+          max_tokens: 2500,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: systemPrompt },
