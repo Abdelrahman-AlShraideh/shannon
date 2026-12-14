@@ -120,4 +120,17 @@ describe('Blackbox report generation', () => {
 
     assert.equal(sarif.runs[0].results[0]?.level, 'error');
   });
+  it('redacts token-like values in robots.txt path hints', () => {
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      robotsDisallowedPaths: ['/reset/robots-private-token?access_token=secret'],
+    };
+    const report = createBlackboxReport(sensitiveCrawl);
+    const serialized = JSON.stringify(report);
+
+    assert.ok(!serialized.includes('robots-private-token'));
+    assert.ok(!serialized.includes('secret'));
+    assert.ok(serialized.includes('[REDACTED]'));
+  });
+
 });
