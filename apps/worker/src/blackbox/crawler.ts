@@ -299,7 +299,12 @@ export async function crawlTarget(
   }
 
   const hasAuthHeaders = Object.keys(limits.headers).length > 0;
-  if (hasAuthHeaders && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
+  const startOrigin = new URL(startDecision.normalizedUrl).origin;
+  const hasAuthHeadersForUrl = (rawUrl: string): boolean =>
+    hasAuthHeaders && new URL(rawUrl).origin === startOrigin;
+  const headersForUrl = (rawUrl: string): Readonly<Record<string, string>> =>
+    hasAuthHeadersForUrl(rawUrl) ? limits.headers : {};
+  if (hasAuthHeadersForUrl(startDecision.normalizedUrl) && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
     throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
   }
 
@@ -375,7 +380,7 @@ export async function crawlTarget(
             if (!decision.allowed) continue;
             const url = decision.normalizedUrl;
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
-            if (hasAuthHeaders && isPotentiallyStateChangingUrl(url)) continue;
+            if (hasAuthHeadersForUrl(url) && isPotentiallyStateChangingUrl(url)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
             if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
@@ -411,7 +416,7 @@ export async function crawlTarget(
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: limits.maxResponseBytes,
         maxRedirects: 3,
-        headers: limits.headers,
+        headers: headersForUrl(item.url),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -433,7 +438,7 @@ export async function crawlTarget(
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: limits.maxResponseBytes,
           maxRedirects: 3,
-          headers: limits.headers,
+          headers: headersForUrl(item.url),
         });
         const methodAnalysis = analyzeAllowedMethods(optionsResponse.headers);
         allowedMethods = methodAnalysis.methods;
@@ -480,7 +485,7 @@ export async function crawlTarget(
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
         if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) return undefined;
-        if (hasAuthHeaders && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
+        if (hasAuthHeadersForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
         return {
           ...reference,
           url: decision.normalizedUrl,
@@ -495,7 +500,7 @@ export async function crawlTarget(
         if (scriptsFetched >= 10) break;
         const scriptUrl = new URL(scriptReference.url);
         if (scriptUrl.origin !== pageOrigin) continue;
-        if (hasAuthHeaders && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
+        if (hasAuthHeadersForUrl(scriptReference.url) && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
         scriptsFetched++;
         try {
           const scriptResponse = await request(scriptReference.url, scope, {
@@ -503,7 +508,7 @@ export async function crawlTarget(
             timeoutMs: limits.timeoutMs,
             maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
             maxRedirects: 2,
-            headers: limits.headers,
+            headers: headersForUrl(scriptReference.url),
           });
           const scriptContentType = getHeaderValue(scriptResponse.headers, 'content-type').toLowerCase();
           const finalUrl = new URL(scriptResponse.url);
