@@ -77,9 +77,9 @@ describe('Blackbox report generation', () => {
     assert.deepEqual(report.parameterInventory, [
       { name: 'user_id', category: 'identifier', occurrences: 1, referenceCount: 1 },
       { name: 'page', category: 'pagination', occurrences: 1, referenceCount: 1 },
+      { name: 'redirect', category: 'redirect', occurrences: 1, referenceCount: 1 },
       { name: 'q', category: 'search', occurrences: 1, referenceCount: 1 },
       { name: '[REDACTED]', category: 'sensitive', occurrences: 1, referenceCount: 1 },
-      { name: 'redirect', category: 'redirect', occurrences: 1, referenceCount: 1 },
     ]);
     const markdown = renderMarkdownReport(report);
     assert.match(markdown, /Passive Parameter Inventory/);
