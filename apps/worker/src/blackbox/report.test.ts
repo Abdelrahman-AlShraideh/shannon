@@ -9,15 +9,15 @@ import {
 import type { CrawlResult } from './crawler.js';
 
 const crawl: CrawlResult = {
-  startUrl: 'https://example.com/',
+  startUrl: 'https://example.com/?access_token=supersecret&view=public',
   pages: [{
-    url: 'https://example.com/',
+    url: 'https://example.com/?access_token=supersecret&view=public',
     statusCode: 200,
     depth: 0,
     contentType: 'text/html',
     title: 'Home',
     links: [],
-    references: [{ url: 'https://example.com/api/v1/users', kind: 'api-reference' }],
+    references: [{ url: 'https://example.com/api/v1/users?api_key=supersecret', kind: 'api-reference' }],
     headerFindings: [{
       id: 'missing-csp',
       title: 'Content-Security-Policy header is missing',
@@ -48,6 +48,8 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /Content-Security-Policy header is missing/);
     assert.match(markdown, /api-reference/);
     assert.match(markdown, /api\/v1\/users/);
+    assert.ok(!markdown.includes('supersecret'));
+    assert.match(markdown, /\[REDACTED\]/);
     assert.match(markdown, /https:\/\/example\.com\//);
   });
 
@@ -59,7 +61,7 @@ describe('Blackbox report generation', () => {
     assert.equal(sarif.runs[0].results[0]?.ruleId, 'missing-csp');
     assert.equal(
       sarif.runs[0].results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
-      'https://example.com/',
+      'https://example.com/?access_token=%5BREDACTED%5D&view=public',
     );
   });
 });
