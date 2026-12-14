@@ -117,6 +117,27 @@ describe('Scope-aware crawler', () => {
     assert.equal(result.failures.length, 0);
   });
 
+  it('fetches only bounded same-origin JavaScript assets when script discovery is enabled', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/')) {
+        return htmlResponse(url, '<script src="/assets/app.js"></script><script src="https://third-party.example/lib.js"></script>');
+      }
+      return {
+        url,
+        statusCode: 200,
+        headers: { 'content-type': 'application/javascript' },
+        body: Buffer.from("fetch('/api/profile'); axios.post('/graphql', {});"),
+        redirects: 0,
+      };
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, { discoverScripts: true }, request);
+    assert.deepEqual(requested, ['https://example.com/', 'https://example.com/assets/app.js']);
+    assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/api/profile' && reference.method === 'GET'));
+    assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
+  });
   it('sends OPTIONS only when requested and records advertised methods', async () => {
     const methods: string[] = [];
     const request: SafeRequest = async (url, _scope, options) => {
