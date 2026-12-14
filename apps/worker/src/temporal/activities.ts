@@ -1167,7 +1167,11 @@ export async function runBlackboxAssessmentActivity(
 
     const sessionMetadata = buildSessionMetadata(input);
     const stateFile = authStateFile(sessionMetadata);
-    const cookies = await fileExists(stateFile) ? await loadPlaywrightCookies(stateFile) : [];
+    const hasStorageState = await fileExists(stateFile);
+    const cookies = hasStorageState ? await loadPlaywrightCookies(stateFile) : [];
+    if (hasStorageState && cookies.length === 0) {
+      logger.warn('Playwright storage state contains no cookies; localStorage is not replayed by the HTTP Blackbox crawler.');
+    }
     if (cookies.length > 0 && target.protocol !== 'https:') {
       throw ApplicationFailure.nonRetryable(
         'Authenticated Blackbox cookie replay requires HTTPS.',
