@@ -1,4 +1,5 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 
 import type { SafeHttpCookie } from './safe-http-client.js';
 
@@ -38,19 +39,33 @@ export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
 
 /** Read a private, bounded Playwright state file without following symlinks. */
 export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
-  const metadata = await lstat(filePath);
-  if (metadata.isSymbolicLink() || !metadata.isFile() || metadata.size > 1_000_000) {
-    throw new Error('Playwright storage-state file must be a regular file no larger than 1 MB.');
-  }
-  if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
-    throw new Error('Playwright storage-state permissions are too broad; run chmod 600 on the file.');
+  const flags = process.platform === 'win32'
+    ? 'r'
+    : constants.O_RDONLY | constants.O_NOFOLLOW;
+  let handle;
+  try {
+    handle = await open(filePath, flags);
+  } catch {
+    throw new Error('Playwright storage-state file must be a regular, non-symlink file no larger than 1 MB.');
   }
 
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(filePath, 'utf8')) as unknown;
-  } catch {
-    throw new Error('Playwright storage-state file must contain valid JSON.');
+    const metadata = await handle.stat();
+    if (!metadata.isFile() || metadata.size > 1_000_000) {
+      throw new Error('Playwright storage-state file must be a regular file no larger than 1 MB.');
+    }
+    if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
+      throw new Error('Playwright storage-state permissions are too broad; run chmod 600 on the file.');
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await handle.readFile('utf8')) as unknown;
+    } catch {
+      throw new Error('Playwright storage-state file must contain valid JSON.');
+    }
+    return parsePlaywrightStorageState(parsed);
+  } finally {
+    await handle.close();
   }
-  return parsePlaywrightStorageState(parsed);
 }
