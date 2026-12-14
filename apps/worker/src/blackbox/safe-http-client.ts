@@ -255,116 +255,144 @@ export function createSafeHttpClient(
 
     let currentUrl = rawUrl;
     let redirects = 0;
+    const controller = new AbortController();
+    const deadlineAt = Date.now() + timeoutMs;
+    let timeoutTimer: NodeJS.Timeout | undefined;
 
-    while (true) {
-      const validation = await validateTarget(
-        currentUrl,
-        scope,
-        resolver,
-      );
-
-      if (!validation.allowed) {
-        throw new SafeHttpError(
-          validation.stage === 'scope'
-            ? 'SCOPE_REJECTED'
-            : 'NETWORK_REJECTED',
-          `Target rejected: ${validation.reason}`,
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutTimer = setTimeout(() => {
+        const timeoutError = new SafeHttpError(
+          'REQUEST_TIMEOUT',
+          'HTTP operation exceeded its total time limit.',
         );
+        controller.abort(timeoutError);
+        reject(timeoutError);
+      }, timeoutMs);
+    });
+
+    const remainingTime = (): number => {
+      if (controller.signal.aborted) {
+        throw controller.signal.reason instanceof Error
+          ? controller.signal.reason
+          : new SafeHttpError('REQUEST_TIMEOUT', 'HTTP operation timed out.');
       }
 
-      const address = validation.addresses[0];
-      const family = address ? isIP(address) : 0;
-
-      if (!address || family === 0) {
-        throw new SafeHttpError(
-          'NETWORK_REJECTED',
-          'No valid pinned IP address was available.',
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) {
+        const timeoutError = new SafeHttpError(
+          'REQUEST_TIMEOUT',
+          'HTTP operation exceeded its total time limit.',
         );
+        controller.abort(timeoutError);
+        throw timeoutError;
       }
 
-      const target: SafeHttpTarget = {
-        url: new URL(validation.url),
-        address,
-        family,
-      };
+      return remaining;
+    };
 
-      const controller = new AbortController();
-      let timeoutTimer: NodeJS.Timeout | undefined;
+    const operation = async (): Promise<SafeHttpResponse> => {
+      while (true) {
+        remainingTime();
 
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timeoutTimer = setTimeout(() => {
-          const timeoutError = new SafeHttpError(
-            'REQUEST_TIMEOUT',
-            'HTTP request exceeded its total time limit.',
+        const validation = await Promise.race([
+          validateTarget(currentUrl, scope, resolver),
+          timeoutPromise,
+        ]);
+
+        // DNS resolution may finish after the deadline. Never allow a late
+        // validation result to start a network request.
+        const requestBudgetMs = remainingTime();
+
+        if (!validation.allowed) {
+          throw new SafeHttpError(
+            validation.stage === 'scope'
+              ? 'SCOPE_REJECTED'
+              : 'NETWORK_REJECTED',
+            `Target rejected: ${validation.reason}`,
           );
+        }
 
-          controller.abort(timeoutError);
-          reject(timeoutError);
-        }, timeoutMs);
-      });
+        const address = validation.addresses[0];
+        const family = address ? isIP(address) : 0;
 
-      let response: SafeHttpTransportResponse;
+        if (!address || family === 0) {
+          throw new SafeHttpError(
+            'NETWORK_REJECTED',
+            'No valid pinned IP address was available.',
+          );
+        }
 
-      try {
-        response = await Promise.race([
+        const target: SafeHttpTarget = {
+          url: new URL(validation.url),
+          address,
+          family,
+        };
+
+        const response = await Promise.race([
           transport(
             target,
             method,
-            timeoutMs,
+            requestBudgetMs,
             maxResponseBytes,
             controller.signal,
           ),
           timeoutPromise,
         ]);
-      } finally {
-        if (timeoutTimer) clearTimeout(timeoutTimer);
+
+        remainingTime();
+
+        if (response.body.length > maxResponseBytes) {
+          throw new SafeHttpError(
+            'RESPONSE_TOO_LARGE',
+            'Response exceeded the configured size limit.',
+          );
+        }
+
+        const status = response.statusCode;
+        const isRedirect = [301, 302, 303, 307, 308].includes(status);
+
+        if (!isRedirect || !response.headers.location) {
+          return { ...response, redirects };
+        }
+
+        if (redirects >= maxRedirects) {
+          throw new SafeHttpError(
+            'REDIRECT_LIMIT',
+            'Maximum redirect count exceeded.',
+          );
+        }
+
+        let nextUrl: URL;
+
+        try {
+          nextUrl = new URL(response.headers.location, target.url);
+        } catch {
+          throw new SafeHttpError(
+            'INVALID_REDIRECT',
+            'Redirect location is invalid.',
+          );
+        }
+
+        if (
+          !['http:', 'https:'].includes(nextUrl.protocol) ||
+          nextUrl.username ||
+          nextUrl.password
+        ) {
+          throw new SafeHttpError(
+            'INVALID_REDIRECT',
+            'Redirect destination is not allowed.',
+          );
+        }
+
+        currentUrl = nextUrl.toString();
+        redirects++;
       }
+    };
 
-      if (response.body.length > maxResponseBytes) {
-        throw new SafeHttpError(
-          'RESPONSE_TOO_LARGE',
-          'Response exceeded the configured size limit.',
-        );
-      }
-
-      const status = response.statusCode;
-      const isRedirect = [301, 302, 303, 307, 308].includes(status);
-
-      if (!isRedirect || !response.headers.location) {
-        return { ...response, redirects };
-      }
-
-      if (redirects >= maxRedirects) {
-        throw new SafeHttpError(
-          'REDIRECT_LIMIT',
-          'Maximum redirect count exceeded.',
-        );
-      }
-
-      let nextUrl: URL;
-
-      try {
-        nextUrl = new URL(response.headers.location, target.url);
-      } catch {
-        throw new SafeHttpError(
-          'INVALID_REDIRECT',
-          'Redirect location is invalid.',
-        );
-      }
-
-      if (
-        !['http:', 'https:'].includes(nextUrl.protocol) ||
-        nextUrl.username ||
-        nextUrl.password
-      ) {
-        throw new SafeHttpError(
-          'INVALID_REDIRECT',
-          'Redirect destination is not allowed.',
-        );
-      }
-
-      currentUrl = nextUrl.toString();
-      redirects++;
+    try {
+      return await Promise.race([operation(), timeoutPromise]);
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
     }
   };
 }
