@@ -1,0 +1,56 @@
+import { lstat, readFile } from 'node:fs/promises';
+
+import type { SafeHttpCookie } from './safe-http-client.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Parse only the cookie portion of Playwright storageState; localStorage is intentionally ignored. */
+export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
+  if (!isRecord(value) || !Array.isArray(value.cookies) || value.cookies.length > 1000) {
+    throw new Error('Playwright storage state must contain a cookies array with at most 1000 entries.');
+  }
+
+  return value.cookies.map((raw, index) => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.name !== 'string' ||
+      typeof raw.value !== 'string' ||
+      typeof raw.domain !== 'string' ||
+      typeof raw.path !== 'string' ||
+      typeof raw.expires !== 'number' ||
+      typeof raw.secure !== 'boolean'
+    ) {
+      throw new Error(`Playwright storage state cookie ${index + 1} has an invalid shape.`);
+    }
+
+    return {
+      name: raw.name,
+      value: raw.value,
+      domain: raw.domain,
+      path: raw.path,
+      expires: raw.expires,
+      secure: raw.secure,
+    };
+  });
+}
+
+/** Read a private, bounded Playwright state file without following symlinks. */
+export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
+  const metadata = await lstat(filePath);
+  if (metadata.isSymbolicLink() || !metadata.isFile() || metadata.size > 1_000_000) {
+    throw new Error('Playwright storage-state file must be a regular file no larger than 1 MB.');
+  }
+  if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
+    throw new Error('Playwright storage-state permissions are too broad; run chmod 600 on the file.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(filePath, 'utf8')) as unknown;
+  } catch {
+    throw new Error('Playwright storage-state file must contain valid JSON.');
+  }
+  return parsePlaywrightStorageState(parsed);
+}
