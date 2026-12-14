@@ -120,6 +120,16 @@ export function createBlackboxReport(
     ...failure,
     url: redactUrl(failure.url),
   }));
+  const sanitizedAiTriage = aiTriage === undefined
+    ? undefined
+    : {
+        ...aiTriage,
+        hypotheses: aiTriage.hypotheses.map(hypothesis => ({
+          ...hypothesis,
+          evidenceUrls: hypothesis.evidenceUrls.map(redactUrl),
+        })),
+      };
+
   const findings: BlackboxReportFinding[] = pages.flatMap(page =>
     page.headerFindings.map(finding => ({
       ...finding,
@@ -139,12 +149,12 @@ export function createBlackboxReport(
       endpointReferences: new Set(crawl.pages.flatMap(page =>
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
-      aiHypotheses: aiTriage?.hypotheses.length ?? 0,
+      aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
     },
     findings,
     pages,
     failures,
-    ...(aiTriage !== undefined && { aiTriage }),
+    ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
   };
 }
