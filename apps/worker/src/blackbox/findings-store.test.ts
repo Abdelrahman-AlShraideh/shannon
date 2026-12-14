@@ -22,7 +22,7 @@ const report: BlackboxReport = {
     evidence: 'No CSP header was observed.', recommendation: 'Deploy a restrictive CSP.',
     url: 'https://example.com/', status: 'observed',
   }],
-  pages: [], failures: [], sitemapUrls: [], robotsDisallowedPaths: [],
+  pages: [], failures: [], parameterInventory: [], sitemapUrls: [], robotsDisallowedPaths: [],
   aiTriage: {
     model: 'test-model',
     hypotheses: [{
