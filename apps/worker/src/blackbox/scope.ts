@@ -1,4 +1,3 @@
-
 export interface BlackboxScope {
   readonly allowedHosts: readonly string[];
   readonly excludedHosts?: readonly string[];
@@ -37,7 +36,7 @@ const POLICY_KEYS = new Set([
 ]);
 
 function normalizeHost(value: string): string | null {
-  const host = value.trim().toLowerCase().replace(/\.$/u, '');
+  const host = value.trim().toLowerCase().replace(/\\.$/u, '');
 
   if (!host || host.includes('*') || host.includes('/') || host.includes(':')) {
     return null;
@@ -61,6 +60,43 @@ function isPortArray(value: unknown): value is readonly number[] {
     value.every((item) =>
       Number.isInteger(item) && item >= 1 && item <= 65535
     );
+}
+
+/**
+ * Return the original path and up to three decoding layers. This deliberately
+ * treats malformed escapes, encoded backslashes, controls, and excessive nested
+ * encoding as unsafe because reverse proxies and application routers can decode
+ * paths at different layers.
+ */
+function pathVariants(pathname: string): string[] | null {
+  const variants = [pathname];
+  let current = pathname;
+
+  for (let depth = 0; depth < 3; depth++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+
+    if (decoded.includes('\\') || /[\\u0000-\\u001f\\u007f]/u.test(decoded)) {
+      return null;
+    }
+
+    if (decoded === current) return variants;
+    variants.push(decoded);
+    current = decoded;
+  }
+
+  // Fail closed if a fourth decoding pass would still change the path.
+  try {
+    if (decodeURIComponent(current) !== current) return null;
+  } catch {
+    return null;
+  }
+
+  return variants;
 }
 
 function validatePolicy(scope: BlackboxScope): boolean {
@@ -95,32 +131,43 @@ function validatePolicy(scope: BlackboxScope): boolean {
     (host) => normalizeHost(host) === null
   )) return false;
 
-  if ((scope.excludedPaths ?? []).some(
-    (path) => !path.startsWith('/') || path.includes('\\')
+  if ((scope.excludedPaths ?? []).some((path) =>
+    !path.startsWith('/') || pathVariants(path) === null
   )) return false;
 
   return true;
 }
 
+function pathMatchesPrefix(pathname: string, prefix: string): boolean {
+  const normalized = prefix.length > 1
+    ? prefix.replace(/\\/+$/u, '')
+    : prefix;
+
+  return pathname === normalized ||
+    pathname.startsWith(normalized === '/' ? '/' : `${normalized}/`);
+}
+
 function pathIsExcluded(
   pathname: string,
-  excludedPaths: readonly string[]
+  excludedPaths: readonly string[],
 ): boolean {
-  return excludedPaths.some((prefix) => {
-    const normalized = prefix.length > 1
-      ? prefix.replace(/\/+$/u, '')
-      : prefix;
+  const variants = pathVariants(pathname);
+  if (variants === null) return true;
 
-    return pathname === normalized ||
-      pathname.startsWith(
-        normalized === '/' ? '/' : `${normalized}/`
-      );
-  });
+  return variants.some(candidate =>
+    excludedPaths.some(prefix => {
+      const prefixVariants = pathVariants(prefix);
+      return prefixVariants === null ||
+        prefixVariants.some(normalizedPrefix =>
+          pathMatchesPrefix(candidate, normalizedPrefix),
+        );
+    }),
+  );
 }
 
 export function validateTargetUrl(
   rawUrl: string,
-  scope: BlackboxScope
+  scope: BlackboxScope,
 ): ScopeDecision {
   if (!validatePolicy(scope)) {
     return { allowed: false, code: 'INVALID_POLICY' };
@@ -184,4 +231,3 @@ export function validateTargetUrl(
     port,
   };
 }
-
