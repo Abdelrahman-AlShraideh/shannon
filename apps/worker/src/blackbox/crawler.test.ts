@@ -101,7 +101,12 @@ describe('Scope-aware crawler', () => {
     const requested: string[] = [];
     const request: SafeRequest = async (url) => {
       requested.push(url);
-      if (url.endsWith('/')) throw Object.assign(new Error('simulated failure'), { code: 'REQUEST_FAILED' });
+      if (url.endsWith('/missing')) {
+        throw Object.assign(new Error('simulated failure'), { code: 'REQUEST_FAILED' });
+      }
+      if (url.endsWith('/')) {
+        return htmlResponse(url, '<a href="/missing">Missing</a><a href="/good">Good</a>');
+      }
       return htmlResponse(url, '<title>Recovered</title>');
     };
 
@@ -112,7 +117,8 @@ describe('Scope-aware crawler', () => {
 
     assert.equal(result.failures.length, 1);
     assert.equal(result.failures[0]?.code, 'REQUEST_FAILED');
-    assert.equal(requested.length, 1);
+    assert.equal(requested.length, 3);
+    assert.ok(result.pages.some(page => page.url.endsWith('/good')));
   });
 
   it('rejects an out-of-scope start URL before making a request', async () => {
