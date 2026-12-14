@@ -40,6 +40,7 @@ describe('Blackbox report generation', () => {
     assert.equal(report.summary.pagesVisited, 1);
     assert.equal(report.summary.observations, 1);
     assert.equal(report.summary.endpointReferences, 1);
+    assert.equal(report.summary.parameterNames, 0);
     assert.equal(report.findings[0]?.status, 'observed');
   });
 
