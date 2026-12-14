@@ -111,6 +111,12 @@ import {
 } from '../types/run-state.js';
 import { failureType, type WorkflowFailureType } from '../types/workflow-failures.js';
 import { atomicWrite, fileExists, readJson } from '../utils/file-io.js';
+import {
+  runBlackboxAssessment,
+} from '../blackbox/assessment.js';
+import { createBlackboxReport, renderMarkdownReport, renderSarifReport } from '../blackbox/report.js';
+import { loadPlaywrightCookies } from '../blackbox/playwright-storage-state.js';
+import type { BlackboxScope } from '../blackbox/scope.js';
 import { createActivityLogger } from './activity-logger.js';
 import type {
   AgentMetrics,
@@ -1115,6 +1121,110 @@ export async function runAuthenticationValidation(input: ActivityInput): Promise
       : ApplicationFailure.nonRetryable(message, classified.type, details);
     truncateStackTrace(failure);
     throw failure;
+  } finally {
+    clearInterval(heartbeatInterval);
+  }
+}
+
+/**
+ * Run the optional passive Blackbox assessment inside the durable Shannon workflow.
+ * The scope is pinned to the exact target origin; authenticated cookies are loaded only
+ * from the private storage state created by the preceding browser login activity.
+ */
+export interface BlackboxAssessmentActivityResult {
+  readonly pagesVisited: number;
+  readonly observations: number;
+  readonly endpointReferences: number;
+  readonly parameterNames: number;
+  readonly outputDirectory: string;
+}
+
+export async function runBlackboxAssessmentActivity(
+  input: ActivityInput,
+): Promise<BlackboxAssessmentActivityResult> {
+  const startedAt = Date.now();
+  const heartbeatInterval = setInterval(() => {
+    heartbeat({
+      phase: 'blackbox-assessment',
+      elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+    });
+  }, HEARTBEAT_INTERVAL_MS);
+
+  try {
+    const logger = createActivityLogger();
+    const target = new URL(input.webUrl);
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+      throw ApplicationFailure.nonRetryable(
+        'Blackbox assessment requires an HTTP or HTTPS target.',
+        failureType('ConfigurationError'),
+      );
+    }
+
+    const scope: BlackboxScope = {
+      allowedHosts: [target.hostname],
+      allowedPorts: [target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80],
+    };
+
+    const sessionMetadata = buildSessionMetadata(input);
+    const stateFile = authStateFile(sessionMetadata);
+    const cookies = await fileExists(stateFile) ? await loadPlaywrightCookies(stateFile) : [];
+    if (cookies.length > 0 && target.protocol !== 'https:') {
+      throw ApplicationFailure.nonRetryable(
+        'Authenticated Blackbox cookie replay requires HTTPS.',
+        failureType('ConfigurationError'),
+      );
+    }
+    logger.info('Starting scoped passive Blackbox assessment', {
+      targetHost: target.hostname,
+      authenticatedCookies: cookies.length,
+    });
+
+    const result = await runBlackboxAssessment(input.webUrl, scope, {
+      maxPages: 25,
+      maxDepth: 2,
+      timeoutMs: 10_000,
+      maxResponseBytes: 1_000_000,
+      discoverSitemaps: true,
+      discoverScripts: true,
+      ...(cookies.length > 0 && { cookies }),
+    });
+
+    const outputDirectory = path.join(
+      deliverablesDir(input.repoPath, input.deliverablesSubdir),
+      'blackbox',
+    );
+    await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
+    const directoryInfo = await fs.lstat(outputDirectory);
+    if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) {
+      throw new Error('Blackbox output path must be a regular directory.');
+    }
+    if (process.platform !== 'win32') await fs.chmod(outputDirectory, 0o700);
+
+    const files: ReadonlyArray<readonly [string, string]> = [
+      ['report.json', JSON.stringify(result.report, null, 2)],
+      ['report.md', result.markdown],
+      ['report.sarif', JSON.stringify(result.sarif, null, 2)],
+    ];
+    for (const [filename, contents] of files) {
+      const outputPath = path.join(outputDirectory, filename);
+      await atomicWrite(outputPath, contents);
+      if (process.platform !== 'win32') await fs.chmod(outputPath, 0o600);
+    }
+
+    logger.info('Blackbox assessment completed', {
+      pagesVisited: result.report.summary.pagesVisited,
+      observations: result.report.summary.observations,
+      endpointReferences: result.report.summary.endpointReferences,
+      parameterNames: result.report.summary.parameterNames,
+    });
+
+    return {
+      pagesVisited: result.report.summary.pagesVisited,
+      observations: result.report.summary.observations,
+      endpointReferences: result.report.summary.endpointReferences,
+      parameterNames: result.report.summary.parameterNames,
+      outputDirectory,
+    };
   } finally {
     clearInterval(heartbeatInterval);
   }
