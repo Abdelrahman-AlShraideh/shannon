@@ -41,7 +41,7 @@ Options:
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
-The current version performs bounded link discovery and passive header checks only.
+The current version performs bounded scope-aware discovery, passive security checks, and optional AI triage; it does not verify or exploit vulnerabilities.
 `);
 }
 
