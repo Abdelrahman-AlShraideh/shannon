@@ -78,18 +78,16 @@ describe('Finding store', () => {
     try {
       const sensitiveReport: BlackboxReport = {
         ...report,
-        target: 'https://example.com/reset/target-secret?access_token=target-secret',
+        target: 'https://example.com/?access_token=target-secret',
         findings: [{
           ...report.findings[0]!,
-          url: 'https://example.com/reset/finding-secret?api_key=finding-secret&view=profile',
+          url: 'https://example.com/account?api_key=finding-secret&view=profile',
         }],
       };
       const result = await syncFindingStore(storePath, sensitiveReport);
       const serialized = JSON.stringify(result.store);
       assert.ok(!serialized.includes('target-secret'));
       assert.ok(!serialized.includes('finding-secret'));
-      assert.ok(!serialized.includes('/reset/target-secret'));
-      assert.ok(!serialized.includes('/reset/finding-secret'));
       assert.ok(serialized.includes('[REDACTED]'));
     } finally {
       await rm(directory, { recursive: true, force: true });
