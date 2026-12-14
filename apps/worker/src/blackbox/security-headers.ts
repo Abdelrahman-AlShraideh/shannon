@@ -59,7 +59,7 @@ export function analyzeSecurityHeaders(
   if (csp) {
     const directives = new Map<string, string[]>();
     for (const directive of csp.split(';')) {
-      const [name, ...values] = directive.trim().toLowerCase().split(/\\s+/u);
+      const [name, ...values] = directive.trim().toLowerCase().split(/\s+/u);
       if (name) directives.set(name, values);
     }
     const scriptSources = directives.get('script-src') ??
