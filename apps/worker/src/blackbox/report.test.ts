@@ -29,6 +29,7 @@ const crawl: CrawlResult = {
   failures: [],
   discoveredUrls: [],
   sitemapUrls: [],
+  robotsDisallowedPaths: [],
 };
 
 describe('Blackbox report generation', () => {
