@@ -38,6 +38,11 @@ export interface FindingStoreSyncResult {
 
 const MAX_STORE_BYTES = 10 * 1024 * 1024;
 const MAX_FINDINGS = 50_000;
+const SENSITIVE_PATH_MARKERS = new Set([
+  'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
+  'magic-link', 'verify', 'verification', 'token', 'access-token',
+  'refresh-token', 'session-token',
+]);
 const DISPOSITIONS = new Set<FindingDisposition>([
   'observed', 'needs-review', 'confirmed', 'false-positive', 'accepted-risk',
 ]);
@@ -57,18 +62,36 @@ function isIsoDate(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+function isSafeStoredUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 4096) return false;
+  try {
+    const parsed = new URL(value);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+    for (const key of parsed.searchParams.keys()) {
+      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key) &&
+          parsed.searchParams.get(key) !== '[REDACTED]') return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isStoredFinding(value: unknown): value is StoredFinding {
   if (!isRecord(value)) return false;
   return typeof value.id === 'string' && /^[a-f0-9]{64}$/u.test(value.id) &&
-    typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/u.test(value.fingerprint) &&
-    typeof value.target === 'string' && typeof value.ruleId === 'string' &&
-    typeof value.title === 'string' &&
+    typeof value.fingerprint === 'string' && value.id === value.fingerprint &&
+    /^[a-f0-9]{64}$/u.test(value.fingerprint) &&
+    isSafeStoredUrl(value.target) &&
+    typeof value.ruleId === 'string' && value.ruleId.length <= 256 &&
+    typeof value.title === 'string' && value.title.length <= 512 &&
     ['low', 'medium', 'high', 'info'].includes(String(value.severity)) &&
-    typeof value.url === 'string' && typeof value.evidence === 'string' &&
-    typeof value.recommendation === 'string' &&
+    isSafeStoredUrl(value.url) &&
+    typeof value.evidence === 'string' && value.evidence.length <= 4000 &&
+    typeof value.recommendation === 'string' && value.recommendation.length <= 4000 &&
     DISPOSITIONS.has(value.status as FindingDisposition) &&
     isIsoDate(value.firstSeenAt) && isIsoDate(value.lastSeenAt) &&
-    (value.dispositionNote === undefined || typeof value.dispositionNote === 'string') &&
+    (value.dispositionNote === undefined || (typeof value.dispositionNote === 'string' && value.dispositionNote.length <= 2000)) &&
     (value.dispositionUpdatedAt === undefined || isIsoDate(value.dispositionUpdatedAt));
 }
 
@@ -97,6 +120,13 @@ function sanitizeHttpUrl(rawUrl: string): string {
         parsed.searchParams.set(key, '[REDACTED]');
       }
     }
+    const segments = parsed.pathname.split('/');
+    for (let index = 1; index < segments.length; index++) {
+      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+        segments[index] = '[REDACTED]';
+      }
+    }
+    parsed.pathname = segments.join('/');
     parsed.hash = '';
     return parsed.toString();
   } catch {
