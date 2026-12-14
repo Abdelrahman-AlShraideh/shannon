@@ -56,3 +56,9 @@ export {
   type BlackboxReportFinding,
   type SarifLog,
 } from './report.js';
+
+export {
+  runBlackboxAssessment,
+  type BlackboxAssessmentOptions,
+  type BlackboxAssessmentResult,
+} from './assessment.js';
