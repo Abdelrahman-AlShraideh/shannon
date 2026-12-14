@@ -118,6 +118,7 @@ function markdownInline(value: string): string {
     .replaceAll('_', '')
     .replaceAll('|', '')
     .replaceAll('#', '')
+    .replaceAll('<', '')
     .replaceAll('>', '')
     .replaceAll('[', '')
     .replaceAll(']', '')
@@ -125,7 +126,7 @@ function markdownInline(value: string): string {
     .replaceAll(')', '');
 }
 function markdownCell(value: string): string {
-  return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');
+  return value.replace(/\\|\|/gu, '\\return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');').replace(/[<>]/gu, '').replace(/[\r\n]+/gu, ' ');
 }
 
 export function createBlackboxReport(
@@ -215,13 +216,13 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const finding of report.findings) {
       lines.push(
-        `### ${finding.title}`,
+        `### ${markdownInline(finding.title)}`,
         '',
         `- Severity: ${finding.severity}`,
         `- Status: ${finding.status}`,
-        `- URL: ${finding.url}`,
-        `- Evidence: ${finding.evidence}`,
-        `- Recommendation: ${finding.recommendation}`,
+        `- URL: ${markdownCell(finding.url)}`,
+        `- Evidence: ${markdownInline(finding.evidence)}`,
+        `- Recommendation: ${markdownInline(finding.recommendation)}`,
         '',
       );
     }
@@ -315,7 +316,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const failure of report.failures) {
       lines.push(
-        `- ${failure.code}: ${failure.url} — ${failure.message}`,
+        `- ${markdownInline(failure.code)}: ${markdownCell(failure.url)} — ${markdownInline(failure.message)}`,
       );
     }
     lines.push('');
