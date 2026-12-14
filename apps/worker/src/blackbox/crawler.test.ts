@@ -1,0 +1,303 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  crawlTarget,
+  extractHtmlLinks,
+  extractHtmlReferences,
+  type SafeRequest,
+} from './crawler.js';
+import type { BlackboxScope } from './scope.js';
+import type { SafeHttpResponse } from './safe-http-client.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['example.com'],
+  excludedHosts: [],
+  allowedPorts: [80, 443],
+  excludedPaths: ['/logout', '/admin'],
+};
+
+function htmlResponse(url: string, html: string): SafeHttpResponse {
+  return {
+    url,
+    statusCode: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+    body: Buffer.from(html),
+    redirects: 0,
+  };
+}
+
+describe('HTML link extraction', () => {
+  it('resolves relative links, decodes HTML entities, and ignores non-HTTP schemes', () => {
+    const links = extractHtmlLinks(
+      '<a href="/account">Account</a><a href="../help?a=1&amp;b=2">Help</a><a href="javascript:alert(1)">bad</a><a href="#section">same page</a>',
+      'https://example.com/docs/index.html',
+    );
+
+    assert.deepEqual(links, [
+      'https://example.com/account',
+      'https://example.com/help?a=1&b=2',
+    ]);
+  });
+
+  it('ignores malformed links and deduplicates equivalent hrefs', () => {
+    const links = extractHtmlLinks(
+      '<a href="/x">one</a><a href="/x#part">two</a><a href="http://[invalid">bad</a>',
+      'https://example.com/',
+    );
+
+    assert.deepEqual(links, ['https://example.com/x']);
+  });
+
+  it('records forms, scripts, and API route references without submitting or fetching them', () => {
+    const references = extractHtmlReferences(
+      '<form action="/search" method="post"><input name="q"><input name="page" type="number"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
+      'https://example.com/',
+    );
+
+    assert.deepEqual(references, [
+      { url: 'https://example.com/search', kind: 'form', method: 'POST', parameters: ['page', 'q'] },
+      { url: 'https://example.com/assets/app.js', kind: 'script' },
+      { url: 'https://example.com/api/v1/users', kind: 'api-reference' },
+    ]);
+  });
+});
+
+describe('Scope-aware crawler', () => {
+  it('crawls only in-scope links and never fetches excluded paths', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+
+      if (url === 'https://example.com/') {
+        return htmlResponse(url,
+          '<title>Home</title><a href="/about">About</a><a href="https://outside.example/">Outside</a><a href="/logout">Logout</a>');
+      }
+
+      return htmlResponse(url, '<title>About</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 10,
+      maxDepth: 2,
+    }, request);
+
+    assert.deepEqual(requested, [
+      'https://example.com/',
+      'https://example.com/about',
+    ]);
+    assert.equal(result.pages.length, 2);
+    assert.equal(result.pages[0]?.title, 'Home');
+    assert.deepEqual(result.discoveredUrls, ['https://example.com/about']);
+    assert.equal(result.failures.length, 0);
+  });
+
+  it('sends OPTIONS only when requested and records advertised methods', async () => {
+    const methods: string[] = [];
+    const request: SafeRequest = async (url, _scope, options) => {
+      const method = options?.method ?? 'GET';
+      methods.push(method);
+      if (method === 'OPTIONS') {
+        return {
+          ...htmlResponse(url, ''),
+          headers: { allow: 'GET, PUT, DELETE' },
+        };
+      }
+      return htmlResponse(url, '<title>Home</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      probeOptions: true,
+    }, request);
+
+    assert.deepEqual(methods, ['GET', 'OPTIONS']);
+    assert.deepEqual(result.pages[0]?.allowedMethods, ['DELETE', 'GET', 'PUT']);
+    assert.ok(result.pages[0]?.headerFindings.some(
+      finding => finding.id === 'potentially-sensitive-http-methods-advertised',
+    ));
+  });
+
+  it('discovers only in-scope URLs from robots.txt sitemaps when enabled', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/robots.txt')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'text/plain' },
+          body: Buffer.from('User-agent: *\nDisallow: /private\nSitemap: /sitemap.xml'),
+          redirects: 0,
+        };
+      }
+      if (url.endsWith('/sitemap.xml')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/xml' },
+          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url><url><loc>https://example.com/private/secret</loc></url><url><loc>https://outside.example/hidden</loc></url></urlset>'),
+          redirects: 0,
+        };
+      }
+      return htmlResponse(url, '<title>Page</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 1,
+      discoverSitemaps: true,
+    }, request);
+
+    assert.ok(requested.includes('https://example.com/robots.txt'));
+    assert.ok(requested.includes('https://example.com/sitemap.xml'));
+    assert.ok(requested.includes('https://example.com/public'));
+    assert.ok(!requested.includes('https://outside.example/hidden'));
+    assert.ok(!requested.includes('https://example.com/private/secret'));
+    assert.deepEqual(result.sitemapUrls, ['https://example.com/public']);
+    assert.deepEqual(result.robotsDisallowedPaths, ['/private']);
+  });
+
+  it('does not fetch sitemap URLs when max depth is zero', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/robots.txt')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'text/plain' },
+          body: Buffer.from('Sitemap: /sitemap.xml'),
+          redirects: 0,
+        };
+      }
+      if (url.endsWith('/sitemap.xml')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/xml' },
+          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url></urlset>'),
+          redirects: 0,
+        };
+      }
+      return htmlResponse(url, '<title>Home</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 0,
+      discoverSitemaps: true,
+    }, request);
+
+    assert.ok(result.sitemapUrls.includes('https://example.com/public'));
+    assert.ok(!requested.includes('https://example.com/public'));
+  });
+
+  it('blocks potentially state-changing URLs when auth headers are configured', async () => {
+    let called = false;
+    const request: SafeRequest = async url => {
+      called = true;
+      return htmlResponse(url, '<a href="/profile">Profile</a>');
+    };
+
+    await assert.rejects(
+      crawlTarget('https://example.com/delete', { ...scope, excludedPaths: [] }, {
+        headers: { authorization: 'Bearer test-token' },
+      }, request),
+      /potentially state-changing/,
+    );
+    assert.equal(called, false);
+  });
+
+  it('skips logout and delete links during authenticated crawling', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      return htmlResponse(
+        url,
+        '<a href="/logout">Logout</a><a href="/delete/account">Delete</a><a href="/profile">Profile</a>',
+      );
+    };
+
+    await crawlTarget('https://example.com/', { ...scope, excludedPaths: [] }, {
+      maxPages: 5,
+      headers: { cookie: 'session=test' },
+    }, request);
+
+    assert.ok(!requested.includes('https://example.com/logout'));
+    assert.ok(!requested.includes('https://example.com/delete/account'));
+    assert.ok(requested.includes('https://example.com/profile'));
+  });
+
+  it('honors page and depth limits', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+      const pathname = new URL(url).pathname;
+      const next = pathname === '/' ? '/a' : pathname === '/a' ? '/b' : '/c';
+      return htmlResponse(url, `<a href="${next}">next</a>`);
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 2,
+      maxDepth: 5,
+    }, request);
+
+    assert.equal(requested.length, 2);
+    assert.equal(result.pages.length, 2);
+    assert.ok(!requested.includes('https://example.com/c'));
+  });
+
+  it('records request failures and continues with queued pages', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async (url) => {
+      requested.push(url);
+      if (url.endsWith('/missing')) {
+        throw Object.assign(new Error('simulated failure'), { code: 'REQUEST_FAILED' });
+      }
+      if (url.endsWith('/')) {
+        return htmlResponse(url, '<a href="/missing">Missing</a><a href="/good">Good</a>');
+      }
+      return htmlResponse(url, '<title>Recovered</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 1,
+    }, request);
+
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0]?.code, 'REQUEST_FAILED');
+    assert.equal(requested.length, 3);
+    assert.ok(result.pages.some(page => page.url.endsWith('/good')));
+  });
+
+  it('rejects an out-of-scope start URL before making a request', async () => {
+    let called = false;
+    const request: SafeRequest = async () => {
+      called = true;
+      return htmlResponse('https://example.com/', '');
+    };
+
+    await assert.rejects(
+      crawlTarget('https://outside.example/', scope, {}, request),
+      /Crawl start URL rejected by scope/,
+    );
+    assert.equal(called, false);
+  });
+
+  it('rejects invalid crawler limits', async () => {
+    const request: SafeRequest = async () => htmlResponse('https://example.com/', '');
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { maxPages: 101 }, request),
+      /Invalid crawl limits/,
+    );
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { timeoutMs: 120_001 }, request),
+      /Invalid crawl limits/,
+    );
+    await assert.rejects(
+      crawlTarget('https://example.com/', scope, { maxResponseBytes: 10_000_001 }, request),
+      /Invalid crawl limits/,
+    );
+  });
+});
