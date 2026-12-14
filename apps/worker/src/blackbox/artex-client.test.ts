@@ -27,7 +27,7 @@ const report = {
     status: 'observed',
     url: 'https://example.com/',
   }],
-  pages: [{ url: 'https://api.example.com/', links: [], references: [{ url: 'https://api.example.com/v1/users', kind: 'api' }] }],
+  pages: [{ url: 'https://api.example.com/', links: [], references: [{ url: 'https://api.example.com/v1/users?search=private-data&token=secret', kind: 'api' }] }],
   sitemapUrls: [],
 } as unknown as BlackboxReport;
 
@@ -79,6 +79,8 @@ describe('ARTEX integration', () => {
     assert.ok(String(taskBody.goal).includes('3 endpoint references'));
     assert.ok(String(taskBody.goal).includes('query strings are intentionally omitted'));
     assert.ok(!String(taskBody.goal).includes('/v1/users'));
+    assert.ok(!String(taskBody.goal).includes('private-data'));
+    assert.ok(!String(taskBody.goal).includes('secret'));
     assert.equal('intercept_rules' in taskBody, false);
 
     const scopeBody = JSON.parse(String(calls[2]?.init.body)) as Record<string, unknown>;
