@@ -71,6 +71,25 @@ describe('OpenAI-compatible AI triage', () => {
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
 
+  it('fails closed for malformed URLs in AI evidence', async () => {
+    let requestBody = '';
+    const malformedCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'not a valid URL?token=private-secret',
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async (_input, init) => {
+      requestBody = String(init?.body ?? '');
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await provider.analyze(malformedCrawl);
+    assert.ok(requestBody.includes('[REDACTED_URL]'));
+    assert.ok(!requestBody.includes('private-secret'));
+  });
+
   it('redacts sensitive query parameter names from AI triage metadata', async () => {
     let requestBody = '';
     const sensitiveCrawl: CrawlResult = {
