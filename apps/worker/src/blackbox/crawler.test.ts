@@ -117,6 +117,44 @@ describe('Scope-aware crawler', () => {
     ));
   });
 
+  it('discovers only in-scope URLs from robots.txt sitemaps when enabled', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/robots.txt')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'text/plain' },
+          body: Buffer.from('User-agent: *\\nSitemap: /sitemap.xml'),
+          redirects: 0,
+        };
+      }
+      if (url.endsWith('/sitemap.xml')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/xml' },
+          body: Buffer.from('<urlset><url><loc>https://example.com/public</loc></url><url><loc>https://outside.example/hidden</loc></url></urlset>'),
+          redirects: 0,
+        };
+      }
+      return htmlResponse(url, '<title>Page</title>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      maxDepth: 1,
+      discoverSitemaps: true,
+    }, request);
+
+    assert.ok(requested.includes('https://example.com/robots.txt'));
+    assert.ok(requested.includes('https://example.com/sitemap.xml'));
+    assert.ok(requested.includes('https://example.com/public'));
+    assert.ok(!requested.includes('https://outside.example/hidden'));
+    assert.deepEqual(result.sitemapUrls, ['https://example.com/public']);
+  });
+
   it('honors page and depth limits', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async (url) => {
