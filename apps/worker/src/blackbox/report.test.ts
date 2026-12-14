@@ -17,7 +17,7 @@ const crawl: CrawlResult = {
     contentType: 'text/html',
     title: 'Home',
     links: [],
-    references: [],
+    references: [{ url: 'https://example.com/api/v1/users', kind: 'api-reference' }],
     headerFindings: [{
       id: 'missing-csp',
       title: 'Content-Security-Policy header is missing',
@@ -37,6 +37,7 @@ describe('Blackbox report generation', () => {
     assert.equal(report.generatedAt, '2026-12-15T00:00:00.000Z');
     assert.equal(report.summary.pagesVisited, 1);
     assert.equal(report.summary.observations, 1);
+    assert.equal(report.summary.endpointReferences, 1);
     assert.equal(report.findings[0]?.status, 'observed');
   });
 
@@ -45,6 +46,8 @@ describe('Blackbox report generation', () => {
 
     assert.match(markdown, /not proof of exploitability/);
     assert.match(markdown, /Content-Security-Policy header is missing/);
+    assert.match(markdown, /api-reference/);
+    assert.match(markdown, /api\/v1\/users/);
     assert.match(markdown, /https:\/\/example\.com\//);
   });
 
