@@ -78,6 +78,7 @@ function redactUrl(rawUrl: string): string {
 }
 
 function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'error' {
+  if (severity === 'high') return 'error';
   if (severity === 'medium') return 'warning';
   if (severity === 'low') return 'note';
   return 'note';
