@@ -1,0 +1,232 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import path from 'node:path';
+
+import type { BlackboxReport } from './report.js';
+
+export type FindingDisposition = 'observed' | 'needs-review' | 'confirmed' | 'false-positive' | 'accepted-risk';
+
+export interface StoredFinding {
+  readonly id: string;
+  readonly fingerprint: string;
+  readonly target: string;
+  readonly ruleId: string;
+  readonly title: string;
+  readonly severity: 'low' | 'medium' | 'high' | 'info';
+  readonly url: string;
+  readonly evidence: string;
+  readonly recommendation: string;
+  readonly status: FindingDisposition;
+  readonly firstSeenAt: string;
+  readonly lastSeenAt: string;
+  readonly dispositionNote?: string;
+  readonly dispositionUpdatedAt?: string;
+}
+
+export interface FindingStore {
+  readonly schemaVersion: 1;
+  readonly updatedAt: string;
+  readonly findings: readonly StoredFinding[];
+}
+
+export interface FindingStoreSyncResult {
+  readonly store: FindingStore;
+  readonly added: number;
+  readonly refreshed: number;
+  readonly retained: number;
+}
+
+const MAX_STORE_BYTES = 10 * 1024 * 1024;
+const MAX_FINDINGS = 50_000;
+const DISPOSITIONS = new Set<FindingDisposition>([
+  'observed', 'needs-review', 'confirmed', 'false-positive', 'accepted-risk',
+]);
+
+export class FindingStoreError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FindingStoreError';
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function isStoredFinding(value: unknown): value is StoredFinding {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && /^[a-f0-9]{64}$/u.test(value.id) &&
+    typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/u.test(value.fingerprint) &&
+    typeof value.target === 'string' && typeof value.ruleId === 'string' &&
+    typeof value.title === 'string' &&
+    ['low', 'medium', 'high', 'info'].includes(String(value.severity)) &&
+    typeof value.url === 'string' && typeof value.evidence === 'string' &&
+    typeof value.recommendation === 'string' &&
+    DISPOSITIONS.has(value.status as FindingDisposition) &&
+    isIsoDate(value.firstSeenAt) && isIsoDate(value.lastSeenAt) &&
+    (value.dispositionNote === undefined || typeof value.dispositionNote === 'string') &&
+    (value.dispositionUpdatedAt === undefined || isIsoDate(value.dispositionUpdatedAt));
+}
+
+function validateStore(value: unknown): FindingStore {
+  if (!isRecord(value) || value.schemaVersion !== 1 || !isIsoDate(value.updatedAt) ||
+      !Array.isArray(value.findings) || value.findings.length > MAX_FINDINGS ||
+      !value.findings.every(isStoredFinding)) {
+    throw new FindingStoreError('Finding store is malformed or uses an unsupported schema version.');
+  }
+  const ids = new Set<string>();
+  for (const finding of value.findings) {
+    if (ids.has(finding.id)) throw new FindingStoreError('Finding store contains duplicate finding identifiers.');
+    ids.add(finding.id);
+  }
+  return value as unknown as FindingStore;
+}
+
+function fingerprint(target: string, ruleId: string, url: string): string {
+  let safeUrl = url;
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw new Error('Unsupported finding URL.');
+    }
+    parsed.search = '';
+    parsed.hash = '';
+    safeUrl = parsed.toString();
+  } catch {
+    throw new FindingStoreError('A finding contains an invalid or unsafe URL.');
+  }
+  return createHash('sha256').update([target, ruleId, safeUrl].join('\u0000')).digest('hex');
+}
+
+async function readStore(storePath: string): Promise<FindingStore> {
+  try {
+    const metadata = await lstat(storePath);
+    if (metadata.isSymbolicLink() || !metadata.isFile()) {
+      throw new FindingStoreError('Finding store path must be a regular file, not a symlink.');
+    }
+    if (metadata.size > MAX_STORE_BYTES) throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
+    return validateStore(JSON.parse(await readFile(storePath, 'utf8')) as unknown);
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') {
+      return { schemaVersion: 1, updatedAt: new Date(0).toISOString(), findings: [] };
+    }
+    if (error instanceof FindingStoreError) throw error;
+    throw new FindingStoreError('Unable to read or parse the finding store.');
+  }
+}
+
+async function writeStore(storePath: string, store: FindingStore): Promise<void> {
+  const directory = path.dirname(storePath);
+  const fileName = path.basename(storePath);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const directoryMetadata = await lstat(directory);
+  if (directoryMetadata.isSymbolicLink() || !directoryMetadata.isDirectory()) {
+    throw new FindingStoreError('Finding store parent path must be a real directory.');
+  }
+  try {
+    const existing = await lstat(storePath);
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new FindingStoreError('Finding store path must be a regular file, not a symlink.');
+    }
+  } catch (error) {
+    if (!(isRecord(error) && error.code === 'ENOENT')) throw error;
+  }
+
+  const temporaryPath = path.join(directory, `.${fileName}.${randomUUID()}.tmp`);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(temporaryPath, 'wx', 0o600);
+    await handle.writeFile(JSON.stringify(store, null, 2) + '\n', 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename(temporaryPath, storePath);
+  } catch {
+    throw new FindingStoreError('Unable to atomically write the finding store.');
+  } finally {
+    if (handle) await handle.close().catch(() => undefined);
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+  }
+}
+
+export async function loadFindingStore(storePath: string): Promise<FindingStore> {
+  return readStore(path.resolve(storePath));
+}
+
+/** Import deterministic observations. Analyst dispositions persist across later scans. */
+export async function syncFindingStore(
+  storePath: string,
+  report: BlackboxReport,
+  now = new Date().toISOString(),
+): Promise<FindingStoreSyncResult> {
+  if (!isIsoDate(now)) throw new FindingStoreError('Sync timestamp must be a valid ISO date.');
+  const existingStore = await readStore(path.resolve(storePath));
+  const byFingerprint = new Map(existingStore.findings.map(item => [item.fingerprint, item]));
+  const seen = new Set<string>();
+  let added = 0;
+  let refreshed = 0;
+
+  for (const finding of report.findings) {
+    const key = fingerprint(report.target, finding.id, finding.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const previous = byFingerprint.get(key);
+    if (previous) {
+      byFingerprint.set(key, {
+        ...previous, title: finding.title, severity: finding.severity,
+        evidence: finding.evidence, recommendation: finding.recommendation, lastSeenAt: now,
+      });
+      refreshed++;
+    } else {
+      byFingerprint.set(key, {
+        id: key, fingerprint: key, target: report.target, ruleId: finding.id,
+        title: finding.title, severity: finding.severity, url: finding.url,
+        evidence: finding.evidence, recommendation: finding.recommendation,
+        status: 'observed', firstSeenAt: now, lastSeenAt: now,
+      });
+      added++;
+    }
+  }
+
+  const findings = [...byFingerprint.values()].sort((a, b) =>
+    b.lastSeenAt.localeCompare(a.lastSeenAt) || a.id.localeCompare(b.id));
+  const store: FindingStore = { schemaVersion: 1, updatedAt: now, findings };
+  await writeStore(path.resolve(storePath), store);
+  return { store, added, refreshed, retained: findings.length - added - refreshed };
+}
+
+export async function setFindingDisposition(
+  storePath: string,
+  findingId: string,
+  status: FindingDisposition,
+  note: string,
+  now = new Date().toISOString(),
+): Promise<FindingStore> {
+  if (!DISPOSITIONS.has(status)) throw new FindingStoreError('Unsupported finding disposition.');
+  if (!isIsoDate(now)) throw new FindingStoreError('Disposition timestamp must be a valid ISO date.');
+  if (status !== 'observed' && (!note.trim() || note.trim().length > 2000)) {
+    throw new FindingStoreError('A non-empty analyst note of at most 2000 characters is required for this disposition.');
+  }
+  if (note.length > 2000) throw new FindingStoreError('Analyst note exceeds the 2000 character limit.');
+
+  const resolvedPath = path.resolve(storePath);
+  const current = await readStore(resolvedPath);
+  let found = false;
+  const findings = current.findings.map(finding => {
+    if (finding.id !== findingId) return finding;
+    found = true;
+    if (status === 'observed') {
+      const { dispositionNote: _note, ...withoutNote } = finding;
+      return { ...withoutNote, status, dispositionUpdatedAt: now };
+    }
+    return { ...finding, status, dispositionNote: note.trim(), dispositionUpdatedAt: now };
+  });
+  if (!found) throw new FindingStoreError(`Finding not found: ${findingId}`);
+  const store: FindingStore = { schemaVersion: 1, updatedAt: now, findings };
+  await writeStore(resolvedPath, store);
+  return store;
+}
