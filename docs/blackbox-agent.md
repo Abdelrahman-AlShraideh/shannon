@@ -188,8 +188,8 @@ The store is local JSON, written with restrictive file permissions and an atomic
 
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
-- HTML extraction is deliberately conservative and is not a full browser DOM parser. JavaScript-generated routes and client-side navigation are not discovered.
-- The crawler is sequential and does not yet perform form submission, authenticated crawling, session replay, parameter mutation, active vulnerability checks, or exploit verification.
+- HTML extraction is deliberately conservative and is not a full browser DOM parser. Statically recognizable routes in inline scripts and optionally fetched same-origin JavaScript assets are inventoried, but runtime-generated routes and client-side navigation are not discovered.
+- The crawler is sequential and supports optional static header-based authentication through a protected headers file. It does not yet perform browser-driven login, cookie-jar/session replay, form submission, parameter mutation, active vulnerability checks, or exploit verification.
 - The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
 - ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
 - Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer. Secret-pattern checks are heuristic, only scan supported text content types, and intentionally omit matched values.  cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
