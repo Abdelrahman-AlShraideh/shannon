@@ -78,13 +78,14 @@ const SENSITIVE_PATH_MARKERS = new Set([
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
-    for (const key of [...new Set(url.searchParams.keys())]) {
-      if (SENSITIVE_QUERY_KEY.test(key)) {
-        const occurrences = url.searchParams.getAll(key).length;
-        url.searchParams.delete(key);
-        for (let index = 0; index < occurrences; index++) {
-          url.searchParams.append('[REDACTED]', '[REDACTED]');
-        }
+    const queryEntries = [...url.searchParams.entries()];
+    if (queryEntries.length > 0) {
+      url.search = '';
+      for (const [key] of queryEntries) {
+        url.searchParams.append(
+          SENSITIVE_QUERY_KEY.test(key) ? '[REDACTED]' : key,
+          '[REDACTED]',
+        );
       }
     }
     const segments = url.pathname.split('/');
