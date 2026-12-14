@@ -68,6 +68,10 @@ export type SafeResolver = (
   hostname: string,
 ) => Promise<Array<{ address: string; family: number }>>;
 
+const MAX_TIMEOUT_MS = 120_000;
+const MAX_RESPONSE_BYTES = 10_000_000;
+const MAX_REDIRECTS = 10;
+
 const requestOnce: SafeHttpTransport = (
   target,
   method,
@@ -242,10 +246,10 @@ export function createSafeHttpClient(
     }
 
     if (
-      !Number.isInteger(timeoutMs) || timeoutMs < 1 ||
-      !Number.isInteger(maxResponseBytes) || maxResponseBytes < 1 ||
-      !Number.isInteger(maxRedirects) ||
-      maxRedirects < 0 || maxRedirects > 10
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS ||
+      !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES ||
+      !Number.isSafeInteger(maxRedirects) ||
+      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS
     ) {
       throw new SafeHttpError(
         'REQUEST_FAILED',
