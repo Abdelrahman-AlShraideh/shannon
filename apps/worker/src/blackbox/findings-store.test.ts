@@ -72,6 +72,28 @@ describe('Finding store', () => {
     }
   });
 
+  it('redacts sensitive query values before persisting target and finding URLs', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-findings-'));
+    const storePath = path.join(directory, 'findings.json');
+    try {
+      const sensitiveReport: BlackboxReport = {
+        ...report,
+        target: 'https://example.com/?access_token=target-secret',
+        findings: [{
+          ...report.findings[0]!,
+          url: 'https://example.com/account?api_key=finding-secret&view=profile',
+        }],
+      };
+      const result = await syncFindingStore(storePath, sensitiveReport);
+      const serialized = JSON.stringify(result.store);
+      assert.ok(!serialized.includes('target-secret'));
+      assert.ok(!serialized.includes('finding-secret'));
+      assert.ok(serialized.includes('[REDACTED]'));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('requires analyst notes for non-observed dispositions', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-findings-'));
     const storePath = path.join(directory, 'findings.json');
