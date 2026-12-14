@@ -287,12 +287,12 @@ function normalizeCookies(cookies: readonly SafeHttpCookie[] | undefined): SafeH
       !cookie || typeof cookie !== 'object' ||
       typeof cookie.name !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/u.test(cookie.name) ||
       typeof cookie.value !== 'string' || cookie.value.length > 4096 ||
-      /[\\x00-\\x20\\x7f;]/u.test(cookie.value) ||
+      /[\${token}-\${token}\${token};]/u.test(cookie.value) ||
       typeof cookie.domain !== 'string' || cookie.domain.length > 253 ||
-      !/^\\.?[a-z0-9.-]+$/iu.test(cookie.domain) ||
+      !/^\${token}[a-z0-9.-]+$/iu.test(cookie.domain) ||
       cookie.domain.includes('..') ||
       typeof cookie.path !== 'string' || !cookie.path.startsWith('/') ||
-      /[\\r\\n\\x00-\\x1f\\x7f;]/u.test(cookie.path) ||
+      /[\${token}\${token}\${token}-\${token}\${token};]/u.test(cookie.path) ||
       typeof cookie.expires !== 'number' || !Number.isFinite(cookie.expires) ||
       (cookie.expires !== -1 && cookie.expires < 0) ||
       typeof cookie.secure !== 'boolean'
