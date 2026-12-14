@@ -152,6 +152,40 @@ describe('Scope-aware crawler', () => {
     assert.deepEqual(requested[0]?.headers, { authorization: 'Bearer test-token' });
     assert.deepEqual(requested[1]?.headers, {});
   });
+  it('passes cookie state only to the starting origin and skips state-changing links', async () => {
+    const observed: Array<{ url: string; cookieCount: number }> = [];
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'api.example.com'],
+    };
+    const request: SafeRequest = async (url, _scope, options) => {
+      observed.push({ url, cookieCount: options?.cookies?.length ?? 0 });
+      return htmlResponse(
+        url,
+        url.endsWith('/')
+          ? '<a href="/profile">Profile</a><a href="/logout">Logout</a><a href="https://api.example.com/data">API</a>'
+          : '<title>Page</title>',
+      );
+    };
+
+    await crawlTarget('https://example.com/', multiHostScope, {
+      cookies: [{
+        name: 'session',
+        value: 'test-session',
+        domain: '.example.com',
+        path: '/',
+        expires: -1,
+        secure: true,
+      }],
+    }, request);
+
+    assert.deepEqual(observed, [
+      { url: 'https://example.com/', cookieCount: 1 },
+      { url: 'https://example.com/profile', cookieCount: 1 },
+      { url: 'https://api.example.com/data', cookieCount: 0 },
+    ]);
+  });
+
   it('fetches only bounded same-origin JavaScript assets when script discovery is enabled', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async url => {
