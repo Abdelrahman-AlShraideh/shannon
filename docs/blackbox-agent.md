@@ -39,6 +39,7 @@ Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
 - `target-validator.ts`: combines scope and network validation.
 - `safe-http-client.ts`: pinned HTTP(S) requests, bounded response bodies, redirect revalidation, and total operation deadline.
 - `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only; it does not submit forms, execute JavaScript, or load page assets.
+- `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP, framing, MIME sniffing, referrer policy, and permissions policy. These are hardening observations, not proof of exploitation.
 - `index.ts`: exports the module surface.
 
 ## Crawler limits
@@ -54,7 +55,8 @@ The blackbox test workflow builds the worker, runs the compiled `node:test` suit
 - These modules are not yet wired into the Shannon CLI or Temporal workflow.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
 - HTML extraction is deliberately conservative and is not a full browser DOM parser. JavaScript-generated routes and client-side navigation are not discovered.
-- The crawler is sequential and does not yet perform form submission, authentication replay, parameter mining, vulnerability checks, exploit verification, or report generation.
+- The crawler is sequential and does not yet perform form submission, authentication replay, parameter mining, exploit verification, or report generation.
+- Passive header checks are limited to the headers visible on the response supplied to the analyzer; they do not assess application context or prove impact.
 - A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
 
 This is an evolving development module, not a claim that the full blackbox product is production-ready.
