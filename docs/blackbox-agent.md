@@ -87,7 +87,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP script/object/base-uri directives, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
 - `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
 - `transport-security.ts`: observes HTTPS-to-HTTP downgrade redirects and HTTP script/form references on HTTPS pages.
-- `exposure-checks.ts`: scans bounded text responses for common credential-like patterns; matched values are never stored or reported.
+- `exposure-checks.ts`: scans bounded text responses for common credential-like patterns, stack traces, directory listings, and phpinfo disclosures; matched secret values are never stored or reported.
 - `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
 - `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional sitemap discovery, optional AI triage, and report rendering.
