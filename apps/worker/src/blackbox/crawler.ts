@@ -249,6 +249,11 @@ export async function crawlTarget(
     throw new Error(`Crawl start URL rejected by scope: ${startDecision.code}`);
   }
 
+  const hasAuthHeaders = Object.keys(limits.headers).length > 0;
+  if (hasAuthHeaders && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
+    throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
+  }
+
   const queue: QueueItem[] = [{ url: startDecision.normalizedUrl, depth: 0 }];
   const queued = new Set<string>([startDecision.normalizedUrl]);
   const visited = new Set<string>();
