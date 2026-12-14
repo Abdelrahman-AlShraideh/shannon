@@ -118,7 +118,9 @@ describe('ARTEX integration', () => {
     await assert.rejects(createArtexCoverageTask({
       baseUrl: 'http://localhost:8787',
     }, {
-      targetUrl: 'https://example.com/',
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
       report,
     }), /requires ARTEX_TOKEN or ARTEX_PASSWORD/);
   });
