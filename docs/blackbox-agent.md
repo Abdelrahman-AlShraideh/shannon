@@ -176,7 +176,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-results
 ```
 
-**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward the local authenticated-crawl headers or their values to ARTEX. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
+**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward local authenticated-crawl headers, Playwright cookies, or their values to ARTEX. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
 
 ## Persistent finding lifecycle
 
@@ -206,7 +206,7 @@ The store is local JSON, written with restrictive file permissions and an atomic
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
 - HTML extraction is deliberately conservative and is not a full browser DOM parser. Statically recognizable routes in inline scripts and optionally fetched same-origin JavaScript assets are inventoried, but runtime-generated routes and client-side navigation are not discovered.
-- The crawler is sequential and supports optional static header-based authentication through a protected headers file. It does not yet perform browser-driven login, cookie-jar/session replay, form submission, parameter mutation, active vulnerability checks, or exploit verification.
+- The crawler is sequential and supports optional protected static auth headers plus path/domain/expiry-aware cookie replay from a private Playwright storage-state file. It does not yet perform browser-driven login, restore localStorage, submit forms, mutate parameters, run active vulnerability checks, or verify exploits.
 - The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
 - ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
 - Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer. Secret-pattern checks are heuristic, only scan supported text content types, and intentionally omit matched values.  cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
