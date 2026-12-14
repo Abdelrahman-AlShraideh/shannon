@@ -131,9 +131,15 @@ export async function createArtexCoverageTask(
   const localFindings = input.report.findings
     .slice(0, 20)
     .map(finding => `- ${finding.title} [${finding.severity}]`);
-  const discoveredUrls = input.report.pages
-    .map(page => page.url)
-    .slice(0, 30)
+  const discoveredUrls = [
+    ...input.report.pages.flatMap(page => [
+      page.url,
+      ...page.references.map(reference => reference.url),
+    ]),
+    ...input.report.sitemapUrls,
+  ]
+    .filter((url, index, all) => all.indexOf(url) === index)
+    .slice(0, 40)
     .map(url => `- ${url}`);
 
   const goal = [
