@@ -80,3 +80,7 @@ export {
   type AiTriageResult,
   type OpenAiCompatibleTriageOptions,
 } from './ai-triage.js';
+
+export {
+  analyzeTransportSecurity,
+} from './transport-security.js';
