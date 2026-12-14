@@ -91,10 +91,10 @@ The standalone CLI can replay the cookie portion of a Playwright `storageState` 
 
 ```bash
 chmod 600 ./auth-state.json
-pnpm blackbox --url https://staging.example.com \\
-  --scope ./my-scope.json \\
-  --confirm-authorized \\
-  --storage-state-file ./auth-state.json \\
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --storage-state-file ./auth-state.json \
   --out ./blackbox-auth-results
 ```
 
@@ -191,9 +191,9 @@ pnpm blackbox findings list --store ./blackbox-findings.json
 Update one finding after human review (copy its 64-character ID from the list output):
 
 ```bash
-pnpm blackbox findings set --store ./blackbox-findings.json \\
-  --id FINDING_ID \\
-  --status confirmed \\
+pnpm blackbox findings set --store ./blackbox-findings.json \
+  --id FINDING_ID \
+  --status confirmed \
   --note "Confirmed manually on the authorized test environment."
 ```
 
