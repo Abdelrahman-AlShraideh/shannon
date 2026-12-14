@@ -75,6 +75,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes',
   ]);
+  const booleanFlags = new Set(['--probe-options', '--ai-triage']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
