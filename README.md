@@ -370,6 +370,16 @@ Stay connected:
 
 
 
+## Experimental Blackbox CLI (Fork)
+
+This fork includes a standalone, experimental blackbox assessment CLI under `pnpm blackbox`. It is separate from Shannon's source-assisted Temporal pentest workflow.
+
+The current module provides explicit host/port/path scope enforcement, public-DNS validation, IP-pinned HTTP(S) requests, redirect revalidation, bounded crawling, passive security observations, JSON/Markdown/SARIF reports, optional metadata-only AI triage, and an explicitly acknowledged ARTEX coverage-task handoff.
+
+It is **not yet a full autonomous vulnerability verifier**: browser-based login/session handling, JavaScript execution and SPA discovery, parameter mutation, local exploit verification, durable job orchestration, and production ARTEX end-to-end validation remain incomplete. AI output is always an unverified hypothesis.
+
+See [Blackbox Agent documentation](docs/blackbox-agent.md) for setup, scope configuration, safety limits, and usage. Only scan assets covered by explicit written authorization.
+
 ## Common Questions
 
 
