@@ -426,7 +426,7 @@ export async function crawlTarget(
         maxResponseBytes: limits.maxResponseBytes,
         maxRedirects: 3,
         headers: headersForUrl(item.url),
-          cookies: cookiesForUrl(item.url),
+        cookies: cookiesForUrl(item.url),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -449,6 +449,7 @@ export async function crawlTarget(
           maxResponseBytes: limits.maxResponseBytes,
           maxRedirects: 3,
           headers: headersForUrl(item.url),
+          cookies: cookiesForUrl(item.url),
         });
         const methodAnalysis = analyzeAllowedMethods(optionsResponse.headers);
         allowedMethods = methodAnalysis.methods;
@@ -495,7 +496,7 @@ export async function crawlTarget(
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
         if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) return undefined;
-        if (hasAuthHeadersForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
+        if (hasCredentialsForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
         return {
           ...reference,
           url: decision.normalizedUrl,
@@ -510,7 +511,7 @@ export async function crawlTarget(
         if (scriptsFetched >= 10) break;
         const scriptUrl = new URL(scriptReference.url);
         if (scriptUrl.origin !== pageOrigin) continue;
-        if (hasAuthHeadersForUrl(scriptReference.url) && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
+        if (hasCredentialsForUrl(scriptReference.url) && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
         scriptsFetched++;
         try {
           const scriptResponse = await request(scriptReference.url, scope, {
@@ -519,7 +520,7 @@ export async function crawlTarget(
             maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
             maxRedirects: 2,
             headers: headersForUrl(scriptReference.url),
-          cookies: cookiesForUrl(scriptReference.url),
+            cookies: cookiesForUrl(scriptReference.url),
           });
           const scriptContentType = getHeaderValue(scriptResponse.headers, 'content-type').toLowerCase();
           const finalUrl = new URL(scriptResponse.url);
@@ -531,7 +532,7 @@ export async function crawlTarget(
             const decision = validateTargetUrl(staticReference.url, scope);
             if (!decision.allowed) continue;
             if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
-            if (hasAuthHeadersForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
+            if (hasCredentialsForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
             references.push({ ...staticReference, url: decision.normalizedUrl });
           }
         } catch (error) {
