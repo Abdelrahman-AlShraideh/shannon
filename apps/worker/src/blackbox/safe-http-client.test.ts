@@ -381,7 +381,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('replays only unexpired cookies matching the HTTPS origin and request path', async () => {
-    const captured: Array<{ url: string; cookie?: string }> = [];
+    const captured: Array<{ url: string; cookie: string | undefined }> = [];
     const redirectingClient = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
       captured.push({ url: target.url.toString(), cookie: headers?.cookie });
       if (captured.length === 1) {
@@ -429,7 +429,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('does not forward Playwright cookies to a different origin after redirect', async () => {
-    const observed: Array<{ url: string; cookie?: string }> = [];
+    const observed: Array<{ url: string; cookie: string | undefined }> = [];
     const multiHostScope: BlackboxScope = {
       ...scope,
       allowedHosts: ['example.com', 'other.example.com'],
