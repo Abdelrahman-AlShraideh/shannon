@@ -27,7 +27,7 @@ const report = {
     status: 'observed',
     url: 'https://example.com/',
   }],
-  pages: [{ url: 'https://example.com/' }],
+  pages: [{ url: 'https://api.example.com/', links: [], references: [{ url: 'https://api.example.com/v1/users', kind: 'api' }] }],
 } as unknown as BlackboxReport;
 
 function jsonResponse(payload: unknown, status = 200): Response {
