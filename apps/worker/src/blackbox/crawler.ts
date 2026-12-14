@@ -186,6 +186,19 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
   });
 }
 
+function isPotentiallyStateChangingUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
+    if (riskySegment.test(url.pathname)) return true;
+    for (const [key, value] of url.searchParams) {
+      if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
 function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
   const normalized = {
     maxPages: options.maxPages ?? 25,
@@ -308,6 +321,7 @@ export async function crawlTarget(
             if (!decision.allowed) continue;
             const url = decision.normalizedUrl;
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
+            if (hasAuthHeaders && isPotentiallyStateChangingUrl(url)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
             if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
@@ -410,6 +424,7 @@ export async function crawlTarget(
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
         if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) return undefined;
+        if (hasAuthHeaders && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
         return {
           ...reference,
           url: decision.normalizedUrl,
