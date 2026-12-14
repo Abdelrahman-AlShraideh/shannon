@@ -123,21 +123,22 @@ describe('Scope-aware crawler', () => {
     const request: SafeRequest = async url => {
       requested.push(url);
       if (url.endsWith('/')) {
-        return htmlResponse(url, '<script src="/assets/app.js"></script><script src="https://third-party.example/lib.js"></script>');
+        return htmlResponse(url, '<script src="/assets/app.js"></script><script src="https://third-party.example/lib.js"></script><script src="/assets/redirect.js"></script>');
       }
       return {
-        url,
+        url: url.endsWith('/redirect.js') ? 'https://outside.example/redirect.js' : url,
         statusCode: 200,
         headers: { 'content-type': 'application/javascript' },
-        body: Buffer.from("fetch('/api/profile'); axios.post('/graphql', {});"),
-        redirects: 0,
+        body: Buffer.from(url.endsWith('/redirect.js') ? "fetch('/api/leak');" : "fetch('/api/profile'); axios.post('/graphql', {});"),
+        redirects: url.endsWith('/redirect.js') ? 1 : 0,
       };
     };
 
     const result = await crawlTarget('https://example.com/', scope, { discoverScripts: true }, request);
-    assert.deepEqual(requested, ['https://example.com/', 'https://example.com/assets/app.js']);
+    assert.deepEqual(requested, ['https://example.com/', 'https://example.com/assets/app.js', 'https://example.com/assets/redirect.js']);
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/api/profile' && reference.method === 'GET'));
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
+    assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
   it('sends OPTIONS only when requested and records advertised methods', async () => {
     const methods: string[] = [];
