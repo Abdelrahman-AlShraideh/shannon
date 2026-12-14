@@ -1,4 +1,4 @@
-import type { BlackboxScope, ScopeDecision } from './scope.js';
+import type { BlackboxScope } from './scope.js';
 import { validateTargetUrl } from './scope.js';
 import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
@@ -176,6 +176,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     maxDepth: options.maxDepth ?? 2,
     timeoutMs: options.timeoutMs ?? 10_000,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
+    probeOptions: options.probeOptions ?? false,
   };
 
   if (
@@ -188,6 +189,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     !Number.isSafeInteger(normalized.timeoutMs) ||
     normalized.timeoutMs < 1 ||
     normalized.timeoutMs > 120_000 ||
+    typeof normalized.probeOptions !== 'boolean' ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
     normalized.maxResponseBytes > 10_000_000
@@ -249,7 +251,7 @@ export async function crawlTarget(
     let allowedMethods: string[] | undefined;
     let methodFindings: HeaderFinding[] = [];
 
-    if (options.probeOptions === true) {
+    if (limits.probeOptions) {
       try {
         const optionsResponse = await request(item.url, scope, {
           method: 'OPTIONS',
