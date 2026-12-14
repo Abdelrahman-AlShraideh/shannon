@@ -1,0 +1,123 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createBlackboxReport,
+  renderMarkdownReport,
+  renderSarifReport,
+} from './report.js';
+import type { CrawlResult } from './crawler.js';
+
+const crawl: CrawlResult = {
+  startUrl: 'https://example.com/?access_token=supersecret&view=public',
+  pages: [{
+    url: 'https://example.com/?access_token=supersecret&view=public',
+    statusCode: 200,
+    depth: 0,
+    contentType: 'text/html',
+    title: 'Home',
+    links: [],
+    references: [{ url: 'https://example.com/api/v1/users?api_key=supersecret', kind: 'api-reference' }],
+    headerFindings: [{
+      id: 'missing-csp',
+      title: 'Content-Security-Policy header is missing',
+      severity: 'medium',
+      evidence: 'No CSP header.',
+      recommendation: 'Deploy a restrictive CSP.',
+    }],
+  }],
+  failures: [],
+  discoveredUrls: [],
+  sitemapUrls: [],
+  robotsDisallowedPaths: [],
+};
+
+describe('Blackbox report generation', () => {
+  it('creates a deterministic report summary when timestamp is supplied', () => {
+    const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z');
+
+    assert.equal(report.generatedAt, '2026-12-15T00:00:00.000Z');
+    assert.equal(report.summary.pagesVisited, 1);
+    assert.equal(report.summary.observations, 1);
+    assert.equal(report.summary.endpointReferences, 1);
+    assert.equal(report.findings[0]?.status, 'observed');
+  });
+
+  it('renders Markdown with an explicit non-exploitability caveat', () => {
+    const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
+
+    assert.match(markdown, /not proof of exploitability/);
+    assert.match(markdown, /Content-Security-Policy header is missing/);
+    assert.match(markdown, /api-reference/);
+    assert.match(markdown, /api\/v1\/users/);
+    assert.ok(!markdown.includes('supersecret'));
+    assert.match(markdown, /REDACTED/);
+    assert.match(markdown, /https:\/\/example\.com\//);
+  });
+
+  it('redacts token-like path segments as well as query parameters', () => {
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'https://example.com/reset/supersecret-path-token',
+      pages: [{
+        ...crawl.pages[0]!,
+        url: 'https://example.com/reset/supersecret-path-token',
+      }],
+    };
+    const report = createBlackboxReport(sensitiveCrawl);
+
+    assert.ok(!JSON.stringify(report).includes('supersecret-path-token'));
+    assert.ok(JSON.stringify(report).includes('[REDACTED]'));
+  });
+
+  it('renders a SARIF 2.1.0 log with stable rule identifiers and locations', () => {
+    const sarif = renderSarifReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
+
+    assert.equal(sarif.version, '2.1.0');
+    assert.equal(sarif.runs[0].tool.driver.rules[0]?.id, 'missing-csp');
+    assert.equal(sarif.runs[0].results[0]?.ruleId, 'missing-csp');
+    assert.equal(
+      sarif.runs[0].results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
+      'https://example.com/?access_token=%5BREDACTED%5D&view=public',
+    );
+  });
+
+  it('redacts sensitive URLs in externally supplied AI hypotheses', () => {
+    const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z', {
+      model: 'test-model',
+      hypotheses: [{
+        id: 'ai-hypothesis-1',
+        title: 'Review route',
+        category: 'authorization',
+        severity: 'low',
+        confidence: 'low',
+        rationale: 'Needs human review.',
+        evidenceUrls: ['https://example.com/api/users?token=secret-value'],
+        safeVerification: 'Review with test accounts.',
+        status: 'hypothesis',
+      }],
+    });
+
+    assert.ok(!JSON.stringify(report.aiTriage).includes('secret-value'));
+    assert.ok(JSON.stringify(report.aiTriage).includes('REDACTED'));
+  });
+
+  it('maps high-severity observations to SARIF error level', () => {
+    const highSeverityCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        headerFindings: [{
+          id: 'possible-private-key-material',
+          title: 'Possible private key material',
+          severity: 'high',
+          evidence: 'Private key marker matched; value redacted.',
+          recommendation: 'Rotate if genuine.',
+        }],
+      }],
+    };
+    const sarif = renderSarifReport(createBlackboxReport(highSeverityCrawl));
+
+    assert.equal(sarif.runs[0].results[0]?.level, 'error');
+  });
+});
