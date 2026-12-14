@@ -352,12 +352,19 @@ describe('Safe HTTP Client', () => {
       return response();
     }, resolver);
 
-    await assert.rejects(
-      client('https://example.com/logout', scope, {
-        headers: { authorization: 'Bearer test-token' },
-      }),
-      { code: 'STATE_CHANGING_URL_BLOCKED' },
-    );
+    for (const url of [
+      'https://example.com/logout',
+      'https://example.com/%256cogout',
+      'https://example.com/foo%2F..%2Flogout',
+      'https://example.com/?action=%256c%6fgout',
+    ]) {
+      await assert.rejects(
+        client(url, scope, {
+          headers: { authorization: 'Bearer test-token' },
+        }),
+        { code: 'STATE_CHANGING_URL_BLOCKED' },
+      );
+    }
     assert.equal(called, false);
   });
 
