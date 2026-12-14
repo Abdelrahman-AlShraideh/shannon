@@ -53,6 +53,32 @@ describe('Passive security header analysis', () => {
     assert.ok(findings.some(finding => finding.id === 'permissive-frame-ancestors'));
   });
 
+  it('records wildcard CORS as a low-impact observation, not a confirmed vulnerability', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': '*',
+    }, { isHttps: true });
+    const cors = findings.find(finding => finding.id === 'cors-wildcard-origin');
+    assert.equal(cors?.severity, 'low');
+    assert.match(cors?.evidence ?? '', /non-credentialed responses/);
+  });
+
+  it('does not misrepresent wildcard CORS with credentials as credential exposure', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': '*',
+      'access-control-allow-credentials': 'true',
+    }, { isHttps: true });
+    const cors = findings.find(finding => finding.id === 'cors-wildcard-origin');
+    assert.equal(cors?.severity, 'info');
+    assert.match(cors?.evidence ?? '', /Browsers reject credentialed CORS responses/);
+  });
+
+  it('records explicit null-origin CORS policies for manual review', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': 'null',
+    }, { isHttps: true });
+    assert.ok(findings.some(finding => finding.id === 'cors-null-origin-allowed'));
+  });
+
   it('labels missing headers as observations rather than confirmed exploits', () => {
     const findings = analyzeSecurityHeaders({}, { isHttps: true });
     assert.ok(findings.every(finding =>
