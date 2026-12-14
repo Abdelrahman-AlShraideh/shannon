@@ -59,9 +59,9 @@ function normalizeExtractedValue(value: string): string {
 }
 
 /**
- * Extract ordinary anchor hrefs from HTML without executing scripts or loading assets.
- * This deliberately avoids form actions, scripts, frames, and resource URLs because
- * crawling those automatically can cause side effects or expand the request surface.
+ * Extract passive references from HTML without executing scripts or loading assets.
+ * Only ordinary anchor links are eligible for crawling; form actions and resource URLs
+ * are recorded for inventory but never submitted or fetched automatically.
  */
 function readAttribute(tag: string, attribute: string): string | undefined {
   const pattern = new RegExp(`\\\\b${attribute}\\\\s*=\\\\s*(?:"([^"]*)"|'([^']*)'|([^\\\\s>]+))`, 'iu');
@@ -165,10 +165,12 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     !Number.isInteger(normalized.maxDepth) ||
     normalized.maxDepth < 0 ||
     normalized.maxDepth > 5 ||
-    !Number.isInteger(normalized.timeoutMs) ||
+    !Number.isSafeInteger(normalized.timeoutMs) ||
     normalized.timeoutMs < 1 ||
-    !Number.isInteger(normalized.maxResponseBytes) ||
-    normalized.maxResponseBytes < 1
+    normalized.timeoutMs > 120_000 ||
+    !Number.isSafeInteger(normalized.maxResponseBytes) ||
+    normalized.maxResponseBytes < 1 ||
+    normalized.maxResponseBytes > 10_000_000
   ) {
     throw new Error('Invalid crawl limits.');
   }
