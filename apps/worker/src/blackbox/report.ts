@@ -14,6 +14,7 @@ export interface BlackboxReport {
     readonly pagesVisited: number;
     readonly requestFailures: number;
     readonly observations: number;
+    readonly endpointReferences: number;
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
@@ -86,6 +87,9 @@ export function createBlackboxReport(
       pagesVisited: crawl.pages.length,
       requestFailures: crawl.failures.length,
       observations: findings.length,
+      endpointReferences: new Set(crawl.pages.flatMap(page =>
+        page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
+      )).size,
     },
     findings,
     pages: crawl.pages,
@@ -102,6 +106,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Pages visited: ${report.summary.pagesVisited}`,
     `- Request failures: ${report.summary.requestFailures}`,
     `- Observations: ${report.summary.observations}`,
+    `- Endpoint references: ${report.summary.endpointReferences}`,
     '',
     '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
     '',
@@ -133,6 +138,20 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     lines.push(
       `| ${markdownCell(page.url)} | ${page.statusCode} | ${page.depth} | ${markdownCell(page.contentType)} |`,
     );
+  }
+
+  lines.push('', '## Endpoint Reference Inventory', '');
+  lines.push('| Type | Method | URL |');
+  lines.push('| --- | --- | --- |');
+  const references = report.pages.flatMap(page => page.references);
+  if (references.length === 0) {
+    lines.push('| — | — | No references discovered |');
+  } else {
+    for (const reference of references) {
+      lines.push(
+        `| ${reference.kind} | ${reference.method ?? '—'} | ${markdownCell(reference.url)} |`,
+      );
+    }
   }
 
   lines.push('', '## Request Failures', '');
