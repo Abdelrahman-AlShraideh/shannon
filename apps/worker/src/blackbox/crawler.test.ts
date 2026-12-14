@@ -51,12 +51,12 @@ describe('HTML link extraction', () => {
 
   it('records forms, scripts, and API route references without submitting or fetching them', () => {
     const references = extractHtmlReferences(
-      '<form action="/search" method="post"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
+      '<form action="/search" method="post"><input name="q"><input name="page" type="number"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
       'https://example.com/',
     );
 
     assert.deepEqual(references, [
-      { url: 'https://example.com/search', kind: 'form', method: 'POST' },
+      { url: 'https://example.com/search', kind: 'form', method: 'POST', parameters: ['page', 'q'] },
       { url: 'https://example.com/assets/app.js', kind: 'script' },
       { url: 'https://example.com/api/v1/users', kind: 'api-reference' },
     ]);
