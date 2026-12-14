@@ -1,5 +1,5 @@
-import { isIP } from 'node:net';
-
+import { validateTarget } from './target-validator.js';
+import type { BlackboxScope } from './scope.js';
 import type { BlackboxReport } from './report.js';
 
 export interface ArtexClientOptions {
@@ -13,6 +13,8 @@ export interface ArtexClientOptions {
 export interface ArtexTaskInput {
   readonly targetUrl: string;
   readonly report: BlackboxReport;
+  readonly scope: BlackboxScope;
+  readonly resolver?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
   readonly timeoutSeconds?: number;
 }
 
@@ -86,17 +88,13 @@ export async function createArtexCoverageTask(
     throw new Error('ARTEX API timeout must be between 1 and 120000 milliseconds.');
   }
 
-  const target = new URL(input.targetUrl);
-  if (
-    !['http:', 'https:'].includes(target.protocol) ||
-    target.username || target.password
-  ) {
-    throw new Error('ARTEX target must be an HTTP(S) URL without embedded credentials.');
+  const validation = await validateTarget(input.targetUrl, input.scope, input.resolver);
+  if (!validation.allowed) {
+    throw new Error(`ARTEX target rejected by local scope/network validation: ${validation.reason}`);
   }
-
-  const targetHost = target.hostname.replace(/^\[|\]$/gu, '').toLowerCase();
-  const ipFamily = isIP(targetHost);
-  const scopeKind = ipFamily === 0 ? 'subdomain' : 'ip';
+  const target = new URL(validation.url);
+  const targetHost = validation.hostname;
+  const scopeKind = 'subdomain' as const;
   const timeoutSeconds = input.timeoutSeconds ?? 3600;
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 60 || timeoutSeconds > 86_400) {
     throw new Error('ARTEX task timeout must be between 60 and 86400 seconds.');
