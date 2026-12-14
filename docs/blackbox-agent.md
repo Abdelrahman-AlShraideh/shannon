@@ -1,6 +1,6 @@
 # Experimental Blackbox Agent Building Blocks
 
-This document describes the blackbox safety and reconnaissance modules being developed in this fork. They are separate from Shannon's existing source-assisted pentest workflow and are not yet exposed as a supported CLI command.
+This document describes the experimental blackbox safety and reconnaissance modules being developed in this fork. They are separate from Shannon's existing source-assisted pentest workflow and are exposed through a standalone experimental CLI.
 
 ## Safety model
 
@@ -85,9 +85,9 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions, script URLs, and common API route references as passive inventory; it does not submit forms, execute JavaScript, or fetch script assets.
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
 - `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
-- `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses with evidence URL validation. These are hardening observations, not proof of exploitation.
+- `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
-- `assessment.ts`: orchestrates the supported bounded crawl, passive header analysis, and report rendering.
+- `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional AI triage, and report rendering.
 - `index.ts`: exports the module surface.
 
 ## Crawler limits
@@ -112,7 +112,9 @@ The test script compiles the worker and runs every compiled blackbox `node:test`
 - These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
 - HTML extraction is deliberately conservative and is not a full browser DOM parser. JavaScript-generated routes and client-side navigation are not discovered.
-- The crawler is sequential and does not yet perform form submission, authentication replay, parameter mining, exploit verification, or report generation.
+- The crawler is sequential and does not yet perform form submission, authenticated crawling, session replay, parameter mutation, active vulnerability checks, or exploit verification.
+- The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
+- ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
 - Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer; cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
 - Report generation includes deterministic observations and optional AI-generated hypotheses. It does not create exploit-confirmed vulnerability findings.
 - A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
