@@ -84,10 +84,18 @@ function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'erro
 
 function markdownInline(value: string): string {
   return value
-    .replace(/[\\r\\n]+/gu, ' ')
-    .replace(/([\\\\`*_{}\\[\\]()#+.!|>])/gu, '\\\\$1');
+    .replace(/\r?\n/gu, ' ')
+    .replaceAll('`', '')
+    .replaceAll('*', '')
+    .replaceAll('_', '')
+    .replaceAll('|', '')
+    .replaceAll('#', '')
+    .replaceAll('>', '')
+    .replaceAll('[', '')
+    .replaceAll(']', '')
+    .replaceAll('(', '')
+    .replaceAll(')', '');
 }
-
 function markdownCell(value: string): string {
   return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');
 }
