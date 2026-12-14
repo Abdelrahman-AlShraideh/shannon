@@ -39,7 +39,7 @@ const POLICY_KEYS = new Set([
 function normalizeHost(value: string): string | null {
   const host = value.trim().toLowerCase().replace(/\.$/u, '');
 
-  if (!host || host.includes('*') || host.includes('/') || host.includes(':')) {
+  if (!host || host.length > 253 || host.includes('*') || host.includes('/') || host.includes(':')) {
     return null;
   }
 
@@ -73,19 +73,21 @@ function validatePolicy(scope: BlackboxScope): boolean {
   }
 
   if (!isStringArray(scope.allowedHosts) ||
-      scope.allowedHosts.length === 0) return false;
+      scope.allowedHosts.length === 0 || scope.allowedHosts.length > 100) return false;
 
   if (!isPortArray(scope.allowedPorts) ||
-      scope.allowedPorts.length === 0) return false;
+      scope.allowedPorts.length === 0 || scope.allowedPorts.length > 100) return false;
 
   if (scope.excludedHosts !== undefined &&
-      !isStringArray(scope.excludedHosts)) return false;
+      (!isStringArray(scope.excludedHosts) || scope.excludedHosts.length > 100)) return false;
 
   if (scope.excludedPorts !== undefined &&
-      !isPortArray(scope.excludedPorts)) return false;
+      (!isPortArray(scope.excludedPorts) || scope.excludedPorts.length > 100)) return false;
 
   if (scope.excludedPaths !== undefined &&
-      !isStringArray(scope.excludedPaths)) return false;
+      (!isStringArray(scope.excludedPaths) ||
+        scope.excludedPaths.length > 1000 ||
+        scope.excludedPaths.some(path => path.length > 4096))) return false;
 
   if (scope.allowedHosts.some((host) => normalizeHost(host) === null)) {
     return false;
@@ -180,6 +182,10 @@ export function validateTargetUrl(
   rawUrl: string,
   scope: BlackboxScope
 ): ScopeDecision {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.length > 8192) {
+    return { allowed: false, code: 'INVALID_URL' };
+  }
+
   if (!validatePolicy(scope)) {
     return { allowed: false, code: 'INVALID_POLICY' };
   }
