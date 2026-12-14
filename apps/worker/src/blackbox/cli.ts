@@ -7,6 +7,7 @@ import { runBlackboxAssessment } from './assessment.js';
 import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import { createOpenAiCompatibleTriage } from './ai-triage.js';
 import { createArtexCoverageTask } from './artex-client.js';
+import { loadFindingStore, setFindingDisposition, syncFindingStore, type FindingDisposition } from './findings-store.js';
 
 interface CliOptions {
   readonly url: string;
@@ -23,6 +24,7 @@ interface CliOptions {
   readonly artexSubmit: boolean;
   readonly artexConfirmDomainEgress: boolean;
   readonly artexTimeoutSeconds: number;
+  readonly findingsStorePath: string;
 }
 
 function printHelp(): void {
@@ -30,6 +32,8 @@ function printHelp(): void {
 
 Usage:
   node apps/worker/dist/blackbox/cli.js --url <url> --scope <scope.json> [options]
+  node apps/worker/dist/blackbox/cli.js findings list --store <path>
+  node apps/worker/dist/blackbox/cli.js findings set --store <path> --id <id> --status <status> --note <reason>
 
 Required:
   --url <url>                  Starting URL
@@ -49,6 +53,10 @@ Options:
   --artex-submit               Submit results to ARTEX for active coverage-mode testing
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
   --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
+  --findings-store <path>       Persistent findings database (default: ./blackbox-findings.json)
+
+Finding dispositions: observed, needs-review, confirmed, false-positive, accepted-risk
+A non-observed disposition requires an analyst note.
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
@@ -87,7 +95,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-response-bytes', '--headers-file', '--artex-timeout-seconds',
+    '--timeout-ms', '--max-response-bytes', '--headers-file', '--artex-timeout-seconds', '--findings-store',
   ]);
   const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
@@ -171,11 +179,48 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     artexSubmit,
     artexConfirmDomainEgress,
     artexTimeoutSeconds: parsePositiveInteger(values.get('--artex-timeout-seconds'), 3600, '--artex-timeout-seconds'),
+    findingsStorePath: path.resolve(values.get('--findings-store') ?? './blackbox-findings.json'),
   };
 }
 
+async function handleFindingsCommand(args: readonly string[]): Promise<void> {
+  const command = args[0];
+  if (command !== 'list' && command !== 'set') throw new Error('Usage: findings <list|set> --store <path>');
+  const allowed = new Set(['--store', '--id', '--status', '--note']);
+  const values = new Map<string, string>();
+  for (let index = 1; index < args.length; index++) {
+    const flag = args[index];
+    if (!flag || !allowed.has(flag)) throw new Error(`Unknown findings option: ${flag ?? ''}`);
+    const value = args[index + 1];
+    if (!value || value.startsWith('--')) throw new Error(`Option ${flag} requires a value`);
+    if (values.has(flag)) throw new Error(`Option ${flag} was supplied more than once`);
+    values.set(flag, value);
+    index++;
+  }
+  const storePath = values.get('--store');
+  if (!storePath) throw new Error('--store is required');
+  if (command === 'list') {
+    if (values.has('--id') || values.has('--status') || values.has('--note')) throw new Error('findings list accepts only --store');
+    const store = await loadFindingStore(path.resolve(storePath));
+    process.stdout.write(JSON.stringify(store, null, 2) + '\n');
+    return;
+  }
+  const id = values.get('--id');
+  const status = values.get('--status');
+  if (!id || !status) throw new Error('findings set requires --id and --status');
+  const note = values.get('--note') ?? '';
+  const store = await setFindingDisposition(path.resolve(storePath), id, status as FindingDisposition, note);
+  process.stdout.write(`Updated finding ${id} to ${status}.\n`);
+  process.stdout.write(`Findings in store: ${store.findings.length}.\n`);
+}
+
 async function main(): Promise<void> {
-  const options = parseOptions(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'findings') {
+    await handleFindingsCommand(argv.slice(1));
+    return;
+  }
+  const options = parseOptions(argv);
   if (options === null) {
     printHelp();
     return;
@@ -268,6 +313,15 @@ async function main(): Promise<void> {
       process.stderr.write(`ARTEX submission failed; local reports were preserved: ${message}\n`);
       process.exitCode = 4;
     }
+  }
+
+  try {
+    const sync = await syncFindingStore(options.findingsStorePath, result.report);
+    process.stdout.write(`Finding store: ${options.findingsStorePath} (added ${sync.added}, refreshed ${sync.refreshed}, retained ${sync.retained}).\n`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown finding-store error.';
+    process.stderr.write(`Finding store update failed; reports were preserved: ${message}\n`);
+    if (process.exitCode === undefined) process.exitCode = 5;
   }
 
   process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; sitemap URLs: ${result.report.summary.sitemapDiscovered}; robots hints: ${result.report.summary.robotsHints}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
