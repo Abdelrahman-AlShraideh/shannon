@@ -47,6 +47,12 @@ describe('Playwright storage-state cookie parsing', () => {
       if (process.platform !== 'win32') await chmod(filePath, 0o600);
       assert.deepEqual(await loadPlaywrightCookies(filePath), []);
 
+      if (process.platform !== 'win32') {
+        await chmod(filePath, 0o644);
+        await assert.rejects(loadPlaywrightCookies(filePath), /permissions are too broad/);
+        await chmod(filePath, 0o600);
+      }
+
       await symlink(filePath, linkPath);
       await assert.rejects(loadPlaywrightCookies(linkPath), /regular file/);
     } finally {
