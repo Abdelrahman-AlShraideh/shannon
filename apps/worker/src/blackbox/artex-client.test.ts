@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 
 import { createArtexCoverageTask } from './artex-client.js';
 import type { BlackboxReport } from './report.js';
+import type { BlackboxScope } from './scope.js';
+
+const scope: BlackboxScope = { allowedHosts: ['api.example.com'], allowedPorts: [443] };
+const resolver = async () => [{ address: '93.184.216.34', family: 4 }];
 
 const report = {
   summary: {
@@ -53,6 +57,8 @@ describe('ARTEX integration', () => {
       password: 'test-password',
     }, {
       targetUrl: 'https://api.example.com/v1',
+      scope,
+      resolver,
       report,
     }, fetcher);
 
@@ -78,28 +84,22 @@ describe('ARTEX integration', () => {
     assert.ok(!String(calls[1]?.init.body).includes('test-password'));
   });
 
-  it('uses an exact IP scope for IP-literal targets', async () => {
-    const calls: Array<{ url: string; init: RequestInit }> = [];
-    const fetcher = async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
-      const url = String(input);
-      calls.push({ url, init });
-      if (url.endsWith('/api/tasks')) return jsonResponse({ id: 124 }, 201);
-      if (url.endsWith('/api/tasks/124/scope')) return jsonResponse({ id: 56, approved_by_operator: true }, 200);
-      throw new Error('Unexpected ARTEX API route');
+  it('rejects IP-literal targets through local scope validation', async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return jsonResponse({ id: '123' });
     };
 
-    const result = await createArtexCoverageTask({
-      baseUrl: 'https://artex.example.net',
-      token: 'existing-token',
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      token: 'session-token',
     }, {
       targetUrl: 'https://198.51.100.20/',
+      scope: { allowedHosts: ['198.51.100.20'], allowedPorts: [443] },
       report,
-    }, fetcher);
-
-    assert.equal(result.scopeKind, 'ip');
-    const scopeBody = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
-    assert.equal(scopeBody.kind, 'ip');
-    assert.equal(scopeBody.value, '198.51.100.20');
+    }, fetcher), /local scope\/network validation/);
+    assert.equal(called, false);
   });
 
   it('rejects remote plaintext ARTEX endpoints', async () => {
@@ -107,7 +107,9 @@ describe('ARTEX integration', () => {
       baseUrl: 'http://artex.example.net',
       token: 'token',
     }, {
-      targetUrl: 'https://example.com/',
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
       report,
     }), /must use HTTPS/);
   });
