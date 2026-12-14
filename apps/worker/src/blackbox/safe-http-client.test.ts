@@ -102,6 +102,55 @@ describe('Node HTTP Transport', () => {
     }
   });
 
+  it('adds approved authentication headers to the Node request', async () => {
+    let capturedHeaders: Record<string, string> | undefined;
+
+    mock.method(http, 'request', ((...args: any[]) => {
+      capturedHeaders = args[1].headers;
+      const onResponse = args[2];
+      const request = new EventEmitter() as EventEmitter & {
+        setTimeout: (ms: number, callback: () => void) => void;
+        end: () => void;
+        destroy: (error?: Error) => void;
+      };
+      request.setTimeout = () => {};
+      request.destroy = error => {
+        if (error) queueMicrotask(() => request.emit('error', error));
+      };
+      request.end = () => {
+        const response = new EventEmitter() as EventEmitter & {
+          statusCode: number;
+          headers: Record<string, string>;
+        };
+        response.statusCode = 200;
+        response.headers = {};
+        queueMicrotask(() => {
+          onResponse(response);
+          response.emit('end');
+        });
+      };
+      return request;
+    }) as never);
+
+    try {
+      await safeNodeHttpTransport(
+        {
+          url: new URL('http://example.com/'),
+          address: '93.184.216.34',
+          family: 4,
+        },
+        'GET',
+        1000,
+        1024,
+        new AbortController().signal,
+        { authorization: 'Bearer test-token' },
+      );
+      assert.equal(capturedHeaders?.authorization, 'Bearer test-token');
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
   it('keeps HTTPS certificate verification and hostname SNI enabled', async () => {
     let capturedOptions: any;
 
