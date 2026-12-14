@@ -145,4 +145,28 @@ describe('OpenAI-compatible AI triage', () => {
     await assert.rejects(provider.analyze(crawl), /exceeded the 1 MB limit/);
   });
 
+  it('rejects oversized AI evidence metadata before making a provider request', async () => {
+    let called = false;
+    const hugeCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        references: Array.from({ length: 2_000 }, (_, index) => ({
+          url: `https://example.com/api/${index}?data=${'x'.repeat(300)}`,
+          kind: 'api-reference' as const,
+        })),
+      }],
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async () => {
+      called = true;
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await assert.rejects(provider.analyze(hugeCrawl), /exceeded the 512 KB limit/);
+    assert.equal(called, false);
+  });
+
 });
