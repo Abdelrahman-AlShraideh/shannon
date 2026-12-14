@@ -20,6 +20,7 @@ interface CliOptions {
   readonly probeOptions: boolean;
   readonly aiTriage: boolean;
   readonly discoverSitemaps: boolean;
+  readonly discoverScripts: boolean;
   readonly headersFile?: string;
   readonly artexSubmit: boolean;
   readonly artexConfirmDomainEgress: boolean;
@@ -49,6 +50,7 @@ Options:
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
   --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
+  --discover-scripts           Fetch up to 10 same-origin JS assets (256 KB each) for static API discovery
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
   --artex-submit               Submit results to ARTEX for active coverage-mode testing
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
@@ -91,13 +93,14 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let probeOptions = false;
   let aiTriage = false;
   let discoverSitemaps = false;
+  let discoverScripts = false;
   let artexSubmit = false;
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes', '--headers-file', '--artex-timeout-seconds', '--findings-store',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--artex-submit', '--artex-confirm-domain-egress']);
+  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -113,6 +116,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       } else if (flag === '--discover-sitemaps') {
         if (discoverSitemaps) throw new Error('Option --discover-sitemaps was supplied more than once');
         discoverSitemaps = true;
+      } else if (flag === '--discover-scripts') {
+        if (discoverScripts) throw new Error('Option --discover-scripts was supplied more than once');
+        discoverScripts = true;
       } else if (flag === '--artex-submit') {
         if (artexSubmit) throw new Error('Option --artex-submit was supplied more than once');
         artexSubmit = true;
@@ -173,6 +179,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     probeOptions,
     aiTriage,
     discoverSitemaps,
+    discoverScripts,
     ...(values.get('--headers-file') !== undefined && {
       headersFile: path.resolve(values.get('--headers-file')!),
     }),
@@ -274,6 +281,7 @@ async function main(): Promise<void> {
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
     discoverSitemaps: options.discoverSitemaps,
+    discoverScripts: options.discoverScripts,
     ...(authHeaders !== undefined && { headers: authHeaders }),
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
