@@ -108,9 +108,9 @@ export function extractJavaScriptReferences(script: string, baseUrl: string): Di
   const references = new Map<string, DiscoveredReference>();
   const add = (reference: DiscoveredReference | undefined): void => {
     if (!reference) return;
-    const key = \`$reference.kind}:\${$reference.method ?? ''}:\${$reference.url}\`;
+    const key = reference.kind + ':' + (reference.method ?? '') + ':' + reference.url;
     if (reference.kind === 'api-reference' && reference.method !== undefined) {
-      references.delete(\`$reference.kind}::\${$reference.url}\`);
+      references.delete(reference.kind + '::' + reference.url);
     }
     references.set(key, reference);
   };
