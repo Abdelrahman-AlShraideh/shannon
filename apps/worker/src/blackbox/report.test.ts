@@ -44,6 +44,23 @@ describe('Blackbox report generation', () => {
     assert.equal(report.findings[0]?.status, 'observed');
   });
 
+  it('counts unique discovered parameter names across references', () => {
+    const parameterCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        references: [
+          { url: 'https://example.com/search?q=test&page=1', kind: 'navigation', parameters: ['q', 'page'] },
+          { url: 'https://example.com/api/items?limit=10', kind: 'api-reference', parameters: ['limit', 'page'] },
+        ],
+      }],
+    };
+    const report = createBlackboxReport(parameterCrawl);
+
+    assert.equal(report.summary.parameterNames, 3);
+    assert.match(renderMarkdownReport(report), /Parameter names discovered: 3/);
+  });
+
   it('renders Markdown with an explicit non-exploitability caveat', () => {
     const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
 
