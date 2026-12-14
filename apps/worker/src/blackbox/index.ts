@@ -88,3 +88,10 @@ export {
 export {
   analyzePossibleSecretExposure,
 } from './exposure-checks.js';
+
+export {
+  createArtexCoverageTask,
+  type ArtexClientOptions,
+  type ArtexTaskInput,
+  type ArtexTaskResult,
+} from './artex-client.js';
