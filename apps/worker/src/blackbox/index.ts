@@ -65,3 +65,7 @@ export {
   type BlackboxAssessmentOptions,
   type BlackboxAssessmentResult,
 } from './assessment.js';
+
+export {
+  analyzeAllowedMethods,
+} from './http-methods.js';
