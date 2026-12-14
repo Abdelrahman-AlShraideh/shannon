@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 
 import type { SafeHttpCookie } from './safe-http-client.js';
 
@@ -39,6 +39,16 @@ export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
 
 /** Read a private, bounded Playwright state file without following symlinks. */
 export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
+  if (process.platform === 'win32') {
+    try {
+      const linkInfo = await lstat(filePath);
+      if (linkInfo.isSymbolicLink()) {
+        throw new Error('Playwright storage-state file must not be a symlink.');
+      }
+    } catch {
+      throw new Error('Playwright storage-state file must be a regular, non-symlink file no larger than 1 MB.');
+    }
+  }
   const flags = process.platform === 'win32'
     ? 'r'
     : constants.O_RDONLY | constants.O_NOFOLLOW;
