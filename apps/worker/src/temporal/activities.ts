@@ -114,7 +114,6 @@ import { atomicWrite, fileExists, readJson } from '../utils/file-io.js';
 import {
   runBlackboxAssessment,
 } from '../blackbox/assessment.js';
-import { createBlackboxReport, renderMarkdownReport, renderSarifReport } from '../blackbox/report.js';
 import { loadPlaywrightCookies } from '../blackbox/playwright-storage-state.js';
 import type { BlackboxScope } from '../blackbox/scope.js';
 import { createActivityLogger } from './activity-logger.js';
