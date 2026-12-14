@@ -222,15 +222,15 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   }
 
   lines.push('', '## Endpoint Reference Inventory', '');
-  lines.push('| Type | Method | URL |');
-  lines.push('| --- | --- | --- |');
+  lines.push('| Type | Method | Parameters | URL |');
+  lines.push('| --- | --- | --- | --- |');
   const references = report.pages.flatMap(page => page.references);
   if (references.length === 0) {
-    lines.push('| — | — | No references discovered |');
+    lines.push('| — | — | — | No references discovered |');
   } else {
     for (const reference of references) {
       lines.push(
-        `| ${reference.kind} | ${reference.method ?? '—'} | ${markdownCell(reference.url)} |`,
+        `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
   }
