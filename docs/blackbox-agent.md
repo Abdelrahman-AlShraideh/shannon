@@ -86,6 +86,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 - `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP script/object/base-uri directives, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
 - `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
 - `transport-security.ts`: observes HTTPS-to-HTTP downgrade redirects and HTTP script/form references on HTTPS pages.
+- `exposure-checks.ts`: scans bounded text responses for common credential-like patterns; matched values are never stored or reported.
 - `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
 - `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
 - `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional AI triage, and report rendering.
@@ -116,7 +117,7 @@ The test script compiles the worker and runs every compiled blackbox `node:test`
 - The crawler is sequential and does not yet perform form submission, authenticated crawling, session replay, parameter mutation, active vulnerability checks, or exploit verification.
 - The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
 - ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
-- Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer; cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
+- Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer. Secret-pattern checks are heuristic, only scan supported text content types, and intentionally omit matched values.  cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
 - Report generation includes deterministic observations and optional AI-generated hypotheses. It does not create exploit-confirmed vulnerability findings.
 - A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
 
