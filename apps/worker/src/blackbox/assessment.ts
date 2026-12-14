@@ -26,6 +26,7 @@ export interface BlackboxAssessmentResult {
   readonly markdown: string;
   readonly sarif: SarifLog;
   readonly aiTriage?: AiTriageResult;
+  readonly aiTriageError?: string;
 }
 
 /**
@@ -50,10 +51,25 @@ export async function runBlackboxAssessment(
   };
 
   const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
-  const aiTriage = options.aiTriageProvider
-    ? await options.aiTriageProvider.analyze(crawl)
-    : undefined;
-  const report = createBlackboxReport(crawl, options.generatedAt, aiTriage);
+  let aiTriage: AiTriageResult | undefined;
+  let aiTriageError: string | undefined;
+
+  if (options.aiTriageProvider) {
+    try {
+      aiTriage = await options.aiTriageProvider.analyze(crawl);
+    } catch (error) {
+      aiTriageError = error instanceof Error
+        ? error.message
+        : 'AI triage failed with an unknown error.';
+    }
+  }
+
+  const report = createBlackboxReport(
+    crawl,
+    options.generatedAt,
+    aiTriage,
+    aiTriageError,
+  );
 
   return {
     crawl,
@@ -61,5 +77,6 @@ export async function runBlackboxAssessment(
     markdown: renderMarkdownReport(report),
     sarif: renderSarifReport(report),
     ...(aiTriage !== undefined && { aiTriage }),
+    ...(aiTriageError !== undefined && { aiTriageError }),
   };
 }
