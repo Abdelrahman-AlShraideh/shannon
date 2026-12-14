@@ -1,0 +1,360 @@
+import type { CrawlResult } from './crawler.js';
+import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
+import type { AiTriageResult } from './ai-triage.js';
+
+export interface BlackboxReportFinding extends HeaderFinding {
+  readonly url: string;
+  readonly status: 'observed';
+}
+
+export interface BlackboxReport {
+  readonly schemaVersion: '1.0';
+  readonly target: string;
+  readonly generatedAt: string;
+  readonly summary: {
+    readonly pagesVisited: number;
+    readonly requestFailures: number;
+    readonly observations: number;
+    readonly endpointReferences: number;
+    readonly aiHypotheses: number;
+    readonly sitemapDiscovered: number;
+    readonly robotsHints: number;
+  };
+  readonly findings: readonly BlackboxReportFinding[];
+  readonly pages: CrawlResult['pages'];
+  readonly failures: CrawlResult['failures'];
+  readonly sitemapUrls: readonly string[];
+  readonly robotsDisallowedPaths: readonly string[];
+  readonly aiTriage?: AiTriageResult;
+  readonly aiTriageError?: string;
+}
+
+export interface SarifLog {
+  readonly $schema: string;
+  readonly version: '2.1.0';
+  readonly runs: readonly [{
+    readonly tool: {
+      readonly driver: {
+        readonly name: 'Shannon Blackbox';
+        readonly informationUri: 'https://github.com/Abdelrahman-AlShraideh/shannon';
+        readonly rules: readonly {
+          readonly id: string;
+          readonly shortDescription: { readonly text: string };
+          readonly fullDescription: { readonly text: string };
+          readonly help: { readonly text: string };
+          readonly defaultConfiguration: {
+            readonly level: 'note' | 'warning' | 'error';
+          };
+        }[];
+      };
+    };
+    readonly results: readonly {
+      readonly ruleId: string;
+      readonly level: 'note' | 'warning' | 'error';
+      readonly message: { readonly text: string };
+      readonly locations: readonly [{
+        readonly physicalLocation: {
+          readonly artifactLocation: { readonly uri: string };
+        };
+      }];
+      readonly properties: {
+        readonly status: 'observed';
+        readonly evidence: string;
+      };
+    }[];
+  }];
+}
+
+const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
+const SENSITIVE_PATH_MARKERS = new Set([
+  'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
+  'magic-link', 'verify', 'verification', 'token', 'access-token',
+  'refresh-token', 'session-token',
+]);
+
+function redactUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    for (const key of [...url.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEY.test(key)) {
+        url.searchParams.set(key, '[REDACTED]');
+      }
+    }
+    const segments = url.pathname.split('/');
+    for (let index = 1; index < segments.length; index++) {
+      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+        segments[index] = '[REDACTED]';
+      }
+    }
+    url.pathname = segments.join('/');
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'error' {
+  if (severity === 'high') return 'error';
+  if (severity === 'medium') return 'warning';
+  if (severity === 'low') return 'note';
+  return 'note';
+}
+
+function markdownInline(value: string): string {
+  return value
+    .replace(/\r?\n/gu, ' ')
+    .replaceAll('`', '')
+    .replaceAll('*', '')
+    .replaceAll('_', '')
+    .replaceAll('|', '')
+    .replaceAll('#', '')
+    .replaceAll('>', '')
+    .replaceAll('[', '')
+    .replaceAll(']', '')
+    .replaceAll('(', '')
+    .replaceAll(')', '');
+}
+function markdownCell(value: string): string {
+  return value.replace(/\\|\|/gu, '\\$&').replace(/[\r\n]+/gu, ' ');
+}
+
+export function createBlackboxReport(
+  crawl: CrawlResult,
+  generatedAt = new Date().toISOString(),
+  aiTriage?: AiTriageResult,
+  aiTriageError?: string,
+): BlackboxReport {
+  const pages = crawl.pages.map(page => ({
+    ...page,
+    url: redactUrl(page.url),
+    links: page.links.map(redactUrl),
+    references: page.references.map(reference => ({
+      ...reference,
+      url: redactUrl(reference.url),
+    })),
+  }));
+  const failures = crawl.failures.map(failure => ({
+    ...failure,
+    url: redactUrl(failure.url),
+  }));
+  const sanitizedAiTriage = aiTriage === undefined
+    ? undefined
+    : {
+        ...aiTriage,
+        hypotheses: aiTriage.hypotheses.map(hypothesis => ({
+          ...hypothesis,
+          evidenceUrls: hypothesis.evidenceUrls.map(redactUrl),
+        })),
+      };
+
+  const findings: BlackboxReportFinding[] = pages.flatMap(page =>
+    page.headerFindings.map(finding => ({
+      ...finding,
+      url: page.url,
+      status: 'observed' as const,
+    })),
+  );
+
+  return {
+    schemaVersion: '1.0',
+    target: redactUrl(crawl.startUrl),
+    generatedAt,
+    summary: {
+      pagesVisited: crawl.pages.length,
+      requestFailures: failures.length,
+      observations: findings.length,
+      endpointReferences: new Set(crawl.pages.flatMap(page =>
+        page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
+      )).size,
+      aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
+      sitemapDiscovered: crawl.sitemapUrls.length,
+      robotsHints: crawl.robotsDisallowedPaths.length,
+    },
+    findings,
+    pages,
+    failures,
+    sitemapUrls: crawl.sitemapUrls.map(redactUrl),
+    robotsDisallowedPaths: crawl.robotsDisallowedPaths,
+    ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
+    ...(aiTriageError !== undefined && { aiTriageError }),
+  };
+}
+
+export function renderMarkdownReport(report: BlackboxReport): string {
+  const lines = [
+    '# Blackbox Security Assessment',
+    '',
+    `- Target: ${report.target}`,
+    `- Generated: ${report.generatedAt}`,
+    `- Pages visited: ${report.summary.pagesVisited}`,
+    `- Request failures: ${report.summary.requestFailures}`,
+    `- Observations: ${report.summary.observations}`,
+    `- Endpoint references: ${report.summary.endpointReferences}`,
+    `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
+    `- Sitemap URLs discovered: ${report.summary.sitemapDiscovered}`,
+    `- Robots disallow hints: ${report.summary.robotsHints}`,
+    '',
+    '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
+    '',
+    '## Observations',
+    '',
+  ];
+
+  if (report.findings.length === 0) {
+    lines.push('No security-header observations were recorded.', '');
+  } else {
+    for (const finding of report.findings) {
+      lines.push(
+        `### ${finding.title}`,
+        '',
+        `- Severity: ${finding.severity}`,
+        `- Status: ${finding.status}`,
+        `- URL: ${finding.url}`,
+        `- Evidence: ${finding.evidence}`,
+        `- Recommendation: ${finding.recommendation}`,
+        '',
+      );
+    }
+  }
+
+  lines.push('## AI Triage Hypotheses', '');
+  if (report.aiTriageError !== undefined) {
+    lines.push(`AI triage failed: ${markdownInline(report.aiTriageError)}`, '');
+  } else if (!report.aiTriage || report.aiTriage.hypotheses.length === 0) {
+    lines.push('No AI hypotheses were generated.', '');
+  } else {
+    lines.push(
+      `Model: ${report.aiTriage.model}`,
+      '',
+      '> AI-generated hypotheses are unverified leads, not confirmed vulnerabilities. Validate manually before reporting.',
+      '',
+    );
+    for (const hypothesis of report.aiTriage.hypotheses) {
+      lines.push(
+        `### ${markdownInline(hypothesis.title)}`,
+        '',
+        `- Status: ${hypothesis.status}`,
+        `- Category: ${hypothesis.category}`,
+        `- Severity estimate: ${hypothesis.severity}`,
+        `- Confidence estimate: ${hypothesis.confidence}`,
+        `- Rationale: ${markdownInline(hypothesis.rationale)}`,
+        `- Evidence URLs: ${hypothesis.evidenceUrls.map(markdownCell).join(', ')}`,
+        `- Safe verification: ${markdownInline(hypothesis.safeVerification)}`,
+        '',
+      );
+    }
+  }
+
+  lines.push('## Crawled Pages', '');
+  lines.push('| URL | Status | Depth | Content type |');
+  lines.push('| --- | ---: | ---: | --- |');
+  for (const page of report.pages) {
+    lines.push(
+      `| ${markdownCell(page.url)} | ${page.statusCode} | ${page.depth} | ${markdownCell(page.contentType)} |`,
+    );
+  }
+
+  lines.push('', '## Endpoint Reference Inventory', '');
+  lines.push('| Type | Method | Parameters | URL |');
+  lines.push('| --- | --- | --- | --- |');
+  const references = report.pages.flatMap(page => page.references);
+  if (references.length === 0) {
+    lines.push('| — | — | — | No references discovered |');
+  } else {
+    for (const reference of references) {
+      lines.push(
+        `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
+      );
+    }
+  }
+
+  lines.push('', '## Robots.txt Disallow Hints', '');
+  if (report.robotsDisallowedPaths.length === 0) {
+    lines.push('No disallow paths were observed or robots discovery was not enabled.', '');
+  } else {
+    for (const route of report.robotsDisallowedPaths) lines.push(`- ${markdownCell(route)}`);
+    lines.push('');
+  }
+
+  lines.push('', '## Sitemap Discovery', '');
+  if (report.sitemapUrls.length === 0) {
+    lines.push('Not requested or no in-scope URLs found.', '');
+  } else {
+    for (const url of report.sitemapUrls) lines.push(`- ${markdownCell(url)}`);
+    lines.push('');
+  }
+
+  lines.push('', '## Advertised HTTP Methods', '');
+  const methodPages = report.pages.filter(page => page.allowedMethods !== undefined);
+  if (methodPages.length === 0) {
+    lines.push('Not probed. Re-run with the opt-in OPTIONS probe to collect the Allow header.', '');
+  } else {
+    lines.push('| URL | Allow |');
+    lines.push('| --- | --- |');
+    for (const page of methodPages) {
+      lines.push(
+        `| ${markdownCell(page.url)} | ${(page.allowedMethods ?? []).join(', ') || 'No Allow header'} |`,
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push('', '## Request Failures', '');
+  if (report.failures.length === 0) {
+    lines.push('None.', '');
+  } else {
+    for (const failure of report.failures) {
+      lines.push(
+        `- ${failure.code}: ${failure.url} — ${failure.message}`,
+      );
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+export function renderSarifReport(report: BlackboxReport): SarifLog {
+  const rulesById = new Map<string, BlackboxReportFinding>();
+  for (const finding of report.findings) {
+    if (!rulesById.has(finding.id)) rulesById.set(finding.id, finding);
+  }
+
+  const rules = [...rulesById.values()].map(finding => ({
+    id: finding.id,
+    shortDescription: { text: finding.title },
+    fullDescription: { text: finding.evidence },
+    help: { text: finding.recommendation },
+    defaultConfiguration: { level: sarifLevel(finding.severity) },
+  }));
+
+  const results = report.findings.map(finding => ({
+    ruleId: finding.id,
+    level: sarifLevel(finding.severity),
+    message: { text: finding.title },
+    locations: [{
+      physicalLocation: {
+        artifactLocation: { uri: finding.url },
+      },
+    }] as const,
+    properties: {
+      status: finding.status,
+      evidence: finding.evidence,
+    },
+  }));
+
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'Shannon Blackbox',
+          informationUri: 'https://github.com/Abdelrahman-AlShraideh/shannon',
+          rules,
+        },
+      },
+      results,
+    }],
+  };
+}

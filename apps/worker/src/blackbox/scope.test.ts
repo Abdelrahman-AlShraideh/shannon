@@ -48,6 +48,31 @@ describe('Blackbox Scope Validation', () => {
     });
   });
 
+  it('rejects encoded separators that enter an excluded path', () => {
+    for (const url of [
+      'https://example.com/admin%2Fusers',
+      'https://example.com/%61dmin/users',
+      'https://example.com/%2561dmin/users',
+    ]) {
+      assert.deepEqual(validateTargetUrl(url, scope), {
+        allowed: false,
+        code: 'PATH_EXCLUDED',
+      }, url);
+    }
+  });
+
+  it('fails closed on malformed or encoded backslash paths', () => {
+    for (const url of [
+      'https://example.com/%ZZ',
+      'https://example.com/admin%5Cusers',
+    ]) {
+      assert.deepEqual(validateTargetUrl(url, scope), {
+        allowed: false,
+        code: 'PATH_EXCLUDED',
+      }, url);
+    }
+  });
+
   it('rejects wildcard hosts in policy', () => {
     const invalidScope = {
       ...scope,

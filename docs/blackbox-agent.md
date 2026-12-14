@@ -1,0 +1,175 @@
+# Experimental Blackbox Agent Building Blocks
+
+This document describes the experimental blackbox safety and reconnaissance modules being developed in this fork. They are separate from Shannon's existing source-assisted pentest workflow and are exposed through a standalone experimental CLI.
+
+## Safety model
+
+Every active HTTP request must pass all of the following checks:
+
+1. The URL uses HTTP or HTTPS and contains no embedded credentials.
+2. The hostname is explicitly present in `allowedHosts`; wildcard and suffix matching are not supported.
+3. The port is explicitly allowed and not excluded.
+4. The path does not match an excluded path prefix.
+5. DNS resolution returns only public IP addresses. Mixed public/private answers are rejected.
+6. The HTTP transport pins the connection to an address returned by validation, preventing a second DNS lookup from silently changing the destination.
+7. Redirects are handled manually. Each destination is checked against the same scope and DNS policy before another request is sent.
+
+The HTTP client currently allows only GET, HEAD, and OPTIONS, caps response bytes, rejects compressed response bodies, verifies TLS certificates, and supports an abortable total deadline.
+
+## Scope example
+
+```ts
+import type { BlackboxScope } from '../src/blackbox/index.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['staging.example.com', 'api.staging.example.com'],
+  excludedHosts: [],
+  allowedPorts: [443],
+  excludedPorts: [],
+  excludedPaths: ['/logout', '/admin/delete'],
+};
+```
+
+Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
+
+## Run the current experimental assessment
+
+Build the worker:
+
+```bash
+pnpm install
+pnpm --filter @shannon/worker run build
+```
+
+Copy the example scope and edit it to list only the exact assets you are authorized to test:
+
+```bash
+cp configs/blackbox-scope.example.json ./my-scope.json
+```
+
+Run the bounded assessment:
+
+```bash
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --max-pages 25 \
+  --max-depth 2 \
+  --probe-options \
+  --discover-sitemaps \
+  --out ./blackbox-results
+```
+
+## Optional authenticated crawling
+
+For an authorized authenticated assessment, create a local JSON file containing only the required request headers:
+
+```json
+{
+  "Authorization": "Bearer REPLACE_WITH_TEST_TOKEN",
+  "Cookie": "session=REPLACE_WITH_TEST_SESSION"
+}
+```
+
+Restrict its permissions and pass it to the CLI:
+
+```bash
+chmod 600 ./blackbox-headers.json
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --headers-file ./blackbox-headers.json \
+  --out ./blackbox-auth-results
+```
+
+Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. When auth headers are configured, common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+
+## Optional AI triage
+
+AI triage is opt-in and uses an OpenAI-compatible Chat Completions endpoint. Configure:
+
+```bash
+export OPENAI_API_KEY="your-provider-key"
+export OPENAI_MODEL="your-compatible-model"
+# Optional for a compatible gateway or local loopback model:
+export OPENAI_BASE_URL="https://api.openai.com/v1"
+```
+
+Then add `--ai-triage` to the `pnpm blackbox` command. Remote provider URLs must use HTTPS; HTTP is accepted only for loopback local models. AI triage receives redacted URLs, endpoint metadata, and deterministic observations—not response bodies, cookie values, or form values. Query parameters with common secret/token/auth names are redacted before sending.
+
+AI output is labeled as hypotheses with confidence and severity estimates. It is not exploit verification, must not be reported as a confirmed vulnerability, and is excluded from SARIF results until independently validated. The model is instructed to treat all target-derived metadata as untrusted input.
+
+The command writes `report.json`, `report.md`, and `report.sarif` to the output directory. The CLI refuses to reuse an existing output directory. Report URLs redact common sensitive query parameter values (for example tokens, passwords, API keys, session identifiers, and auth codes). This is an experimental standalone command; it does not invoke Shannon's existing Temporal pentest pipeline.
+
+## Current module capabilities
+
+- `scope.ts`: deterministic URL and policy validation.
+- `network-safety.ts`: public-IP validation for IPv4/IPv6 and fail-closed DNS checks.
+- `target-validator.ts`: combines scope and network validation.
+- `safe-http-client.ts`: pinned HTTP(S) requests, bounded response bodies, redirect revalidation, and total operation deadline.
+- `crawler.ts`: sequential, bounded HTML link discovery. It follows ordinary anchor links only. It also records form actions and parameter names, script URLs, and common API route references as passive inventory; the opt-in sitemap mode reads robots.txt, records Disallow paths as hints without crawling them, and reads up to three in-scope sitemap documents (at most 100 locations per sitemap). It does not submit forms, execute JavaScript, or fetch script assets.
+- `security-headers.ts`: passive HTTP response-header observations for HSTS, CSP script/object/base-uri directives, framing, MIME sniffing, referrer policy, permissions policy, and security attributes on session-like cookies.
+- `http-methods.ts`: interprets the `Allow` response header from an opt-in OPTIONS probe as an informational method inventory.
+- `transport-security.ts`: observes HTTPS-to-HTTP downgrade redirects and HTTP script/form references on HTTPS pages.
+- `exposure-checks.ts`: scans bounded text responses for common credential-like patterns, stack traces, directory listings, and phpinfo disclosures; matched secret values are never stored or reported.
+- `ai-triage.ts`: optional OpenAI-compatible metadata-only triage that emits unverified hypotheses and validates their cited evidence URLs.
+- `report.ts`: emits Markdown and SARIF 2.1.0 reports while marking header results as observations, not confirmed exploits.
+- `assessment.ts`: orchestrates the bounded crawl, passive header/cookie analysis, optional OPTIONS probe, optional sitemap discovery, optional AI triage, and report rendering.
+- `index.ts`: exports the module surface.
+
+## Crawler limits
+
+The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1 MB response cap. Page count is capped at 100, depth at 5, each request deadline at 120 seconds, and each response body at 10 MB. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
+
+## Validation
+
+The blackbox test workflow builds the worker, runs the compiled `node:test` suites under `apps/worker/src/blackbox`, and runs the worker TypeScript check.
+
+## Run the blackbox test suite
+
+```bash
+pnpm --filter @shannon/worker run test:blackbox
+pnpm --filter @shannon/worker run check
+```
+
+The test script compiles the worker and runs every compiled blackbox `node:test` suite.
+
+## Optional ARTEX active-assessment handoff
+
+The standalone tool can submit its local discovery report to the separate ARTEX service, which then creates a coverage-mode web/API task. Configure the ARTEX service URL and either a session token or login credentials:
+
+```bash
+export ARTEX_BASE_URL="https://your-artex-host"
+# Use one authentication method:
+export ARTEX_TOKEN="your-session-token"
+# or:
+export ARTEX_USERNAME="ARTEX"
+export ARTEX_PASSWORD="your-admin-password"
+```
+
+Submit only when the target is explicitly authorized:
+
+```bash
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --artex-submit \
+  --artex-confirm-domain-egress \
+  --out ./blackbox-results
+```
+
+**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward the local authenticated-crawl headers or their values to ARTEX. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
+
+## Known limitations before production use
+
+- These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
+- DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
+- HTML extraction is deliberately conservative and is not a full browser DOM parser. JavaScript-generated routes and client-side navigation are not discovered.
+- The crawler is sequential and does not yet perform form submission, authenticated crawling, session replay, parameter mutation, active vulnerability checks, or exploit verification.
+- The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
+- ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
+- Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer. Secret-pattern checks are heuristic, only scan supported text content types, and intentionally omit matched values.  cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
+- Report generation includes deterministic observations and optional AI-generated hypotheses. It does not create exploit-confirmed vulnerability findings.
+- A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
+
+This is an evolving development module, not a claim that the full blackbox product is production-ready.
