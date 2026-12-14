@@ -144,7 +144,7 @@ describe('Blackbox report generation', () => {
     assert.equal(sarif.runs[0].results[0]?.ruleId, 'missing-csp');
     assert.equal(
       sarif.runs[0].results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
-      'https://example.com/?access_token=%5BREDACTED%5D&view=public',
+      'https://example.com/?%5BREDACTED%5D=%5BREDACTED%5D&view=public',
     );
   });
 
