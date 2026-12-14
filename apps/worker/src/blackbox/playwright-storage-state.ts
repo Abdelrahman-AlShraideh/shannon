@@ -68,9 +68,14 @@ export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpC
       throw new Error('Playwright storage-state permissions are too broad; run chmod 600 on the file.');
     }
 
+    const buffer = Buffer.alloc(1_000_001);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > 1_000_000) {
+      throw new Error('Playwright storage-state file must be a regular file no larger than 1 MB.');
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await handle.readFile('utf8')) as unknown;
+      parsed = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')) as unknown;
     } catch {
       throw new Error('Playwright storage-state file must contain valid JSON.');
     }
