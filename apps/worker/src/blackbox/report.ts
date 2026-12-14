@@ -146,6 +146,11 @@ export function createBlackboxReport(
     references: page.references.map(reference => ({
       ...reference,
       url: redactUrl(reference.url),
+      ...(reference.parameters !== undefined && {
+        parameters: reference.parameters.map(parameter =>
+          SENSITIVE_QUERY_KEY.test(parameter) ? '[REDACTED]' : parameter,
+        ),
+      }),
     })),
   }));
   const failures = crawl.failures.map(failure => ({
