@@ -96,6 +96,70 @@ export function analyzeSecurityHeaders(
     });
   }
 
+  const setCookie = headers['set-cookie'] ?? [];
+  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
+  const sessionCookies = cookies.flatMap(cookie => {
+    const [pair = '', ...attributes] = cookie.split(';');
+    const name = pair.split('=', 1)[0]?.trim() ?? '';
+    if (!name || !/(session|sess|auth|token|jwt|sid)/iu.test(name)) return [];
+    const normalizedAttributes = attributes.map(attribute => attribute.trim().toLowerCase());
+    return [{
+      name,
+      secure: normalizedAttributes.includes('secure'),
+      httpOnly: normalizedAttributes.includes('httponly'),
+      sameSite: normalizedAttributes.some(attribute => attribute.startsWith('samesite=')),
+      sameSiteNone: normalizedAttributes.includes('samesite=none'),
+    }];
+  });
+
+  const missingSecure = options.isHttps
+    ? sessionCookies.filter(cookie => !cookie.secure).map(cookie => cookie.name)
+    : [];
+  if (missingSecure.length > 0) {
+    findings.push({
+      id: 'session-cookie-missing-secure',
+      title: 'Session-like cookie is missing the Secure attribute',
+      severity: 'medium',
+      evidence: `Affected cookie names: ${missingSecure.join(', ')}`,
+      recommendation: 'Set Secure on session and authentication cookies so browsers send them only over HTTPS.',
+    });
+  }
+
+  const missingHttpOnly = sessionCookies.filter(cookie => !cookie.httpOnly).map(cookie => cookie.name);
+  if (missingHttpOnly.length > 0) {
+    findings.push({
+      id: 'session-cookie-missing-httponly',
+      title: 'Session-like cookie is missing the HttpOnly attribute',
+      severity: 'medium',
+      evidence: `Affected cookie names: ${missingHttpOnly.join(', ')}`,
+      recommendation: 'Set HttpOnly on session and authentication cookies unless client-side script access is explicitly required.',
+    });
+  }
+
+  const missingSameSite = sessionCookies.filter(cookie => !cookie.sameSite).map(cookie => cookie.name);
+  if (missingSameSite.length > 0) {
+    findings.push({
+      id: 'session-cookie-missing-samesite',
+      title: 'Session-like cookie is missing the SameSite attribute',
+      severity: 'low',
+      evidence: `Affected cookie names: ${missingSameSite.join(', ')}`,
+      recommendation: 'Set an appropriate SameSite policy, typically Lax or Strict, based on the authentication flow.',
+    });
+  }
+
+  const insecureSameSiteNone = sessionCookies
+    .filter(cookie => cookie.sameSiteNone && !cookie.secure)
+    .map(cookie => cookie.name);
+  if (insecureSameSiteNone.length > 0) {
+    findings.push({
+      id: 'session-cookie-samesite-none-without-secure',
+      title: 'Session-like cookie uses SameSite=None without Secure',
+      severity: 'medium',
+      evidence: `Affected cookie names: ${insecureSameSiteNone.join(', ')}`,
+      recommendation: 'Cookies using SameSite=None must also include Secure.',
+    });
+  }
+
   if (!permissionsPolicy) {
     findings.push({
       id: 'missing-permissions-policy',
