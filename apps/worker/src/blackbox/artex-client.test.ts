@@ -36,7 +36,7 @@ function jsonResponse(payload: unknown, status = 200): Response {
 describe('ARTEX integration', () => {
   it('logs in, creates a guarded coverage task, then grants operator scope', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
-    const fetcher = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const fetcher = async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
       const url = String(input);
       calls.push({ url, init });
       if (url.endsWith('/api/auth/login')) return jsonResponse({ token: 'session-token' });
@@ -80,7 +80,7 @@ describe('ARTEX integration', () => {
 
   it('uses an exact IP scope for IP-literal targets', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
-    const fetcher = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const fetcher = async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
       const url = String(input);
       calls.push({ url, init });
       if (url.endsWith('/api/tasks')) return jsonResponse({ id: 124 }, 201);
@@ -122,7 +122,7 @@ describe('ARTEX integration', () => {
   });
 
   it('fails closed when ARTEX does not confirm operator-approved scope', async () => {
-    const fetcher = async (input: RequestInfo | URL) => {
+    const fetcher = async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input);
       if (url.endsWith('/api/tasks')) return jsonResponse({ id: '125' }, 201);
       if (url.endsWith('/api/tasks/125/scope')) {
