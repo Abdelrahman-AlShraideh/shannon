@@ -188,7 +188,7 @@ async function main(): Promise<void> {
   process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
   process.stdout.write(`Reports written to: ${options.outputPath}\n`);
   if (result.aiTriageError) {
-    process.stderr.write(`AI triage failed; deterministic reports were preserved: ${result.aiTriageError}\\n`);
+    process.stderr.write(`AI triage failed; deterministic reports were preserved: ${result.aiTriageError}\n`);
   }
   if (result.report.summary.requestFailures > 0) process.exitCode = 2;
   else if (result.aiTriageError) process.exitCode = 3;
