@@ -7,12 +7,23 @@ import { validateTarget } from './target-validator.js';
 
 export type SafeHttpMethod = 'GET' | 'HEAD' | 'OPTIONS';
 
+export interface SafeHttpCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly domain: string;
+  readonly path: string;
+  /** Unix seconds; -1 denotes a session cookie. */
+  readonly expires: number;
+  readonly secure: boolean;
+}
+
 export interface SafeHttpOptions {
   method?: SafeHttpMethod;
   timeoutMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
   headers?: Readonly<Record<string, string>>;
+  cookies?: readonly SafeHttpCookie[];
 }
 
 export interface SafeHttpResponse {
@@ -266,6 +277,57 @@ function normalizeAuthHeaders(headers: Readonly<Record<string, string>> | undefi
   }
   return normalized;
 }
+function normalizeCookies(cookies: readonly SafeHttpCookie[] | undefined): SafeHttpCookie[] {
+  if (cookies === undefined) return [];
+  if (!Array.isArray(cookies) || cookies.length > 1000) {
+    throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Playwright cookie state must contain at most 1000 cookies.');
+  }
+  return cookies.map(cookie => {
+    if (
+      !cookie || typeof cookie !== 'object' ||
+      typeof cookie.name !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/u.test(cookie.name) ||
+      typeof cookie.value !== 'string' || cookie.value.length > 4096 ||
+      /[\\x00-\\x20\\x7f;]/u.test(cookie.value) ||
+      typeof cookie.domain !== 'string' || cookie.domain.length > 253 ||
+      !/^\\.?[a-z0-9.-]+$/iu.test(cookie.domain) ||
+      cookie.domain.includes('..') ||
+      typeof cookie.path !== 'string' || !cookie.path.startsWith('/') ||
+      /[\\r\\n\\x00-\\x1f\\x7f;]/u.test(cookie.path) ||
+      typeof cookie.expires !== 'number' || !Number.isFinite(cookie.expires) ||
+      (cookie.expires !== -1 && cookie.expires < 0) ||
+      typeof cookie.secure !== 'boolean'
+    ) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Playwright cookie state contains an invalid cookie.');
+    }
+    return {
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain.toLowerCase(),
+      path: cookie.path,
+      expires: cookie.expires,
+      secure: cookie.secure,
+    };
+  });
+}
+
+function cookieHeaderForUrl(cookies: readonly SafeHttpCookie[], url: URL): string | undefined {
+  const now = Date.now() / 1000;
+  const matching = cookies.filter(cookie => {
+    const domain = cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain;
+    const domainMatches = cookie.domain.startsWith('.')
+      ? url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+      : url.hostname === domain;
+    const pathMatches = url.pathname === cookie.path ||
+      url.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : `${cookie.path}/`);
+    return domainMatches && pathMatches &&
+      (cookie.expires === -1 || cookie.expires > now) &&
+      (!cookie.secure || url.protocol === 'https:');
+  }).sort((a, b) => b.path.length - a.path.length);
+
+  if (matching.length === 0) return undefined;
+  return matching.map(cookie => `${cookie.name}=${cookie.value}`).join('; ');
+}
+
 export function createSafeHttpClient(
   transport: SafeHttpTransport = requestOnce,
   resolver?: SafeResolver,
@@ -300,6 +362,11 @@ export function createSafeHttpClient(
     }
 
     const authHeaders = normalizeAuthHeaders(options.headers);
+    const cookies = normalizeCookies(options.cookies);
+    if (cookies.length > 0 && authHeaders.cookie !== undefined) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Use either a Playwright storage-state file or a Cookie header, not both.');
+    }
+    const hasCredentials = Object.keys(authHeaders).length > 0 || cookies.length > 0;
     let currentUrl = rawUrl;
     let initialOrigin: string | undefined;
     let redirects = 0;
@@ -378,16 +445,21 @@ export function createSafeHttpClient(
 
         if (initialOrigin === undefined) {
           initialOrigin = target.url.origin;
-          if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(target.url)) {
+          if (hasCredentials && isPotentiallyStateChangingUrl(target.url)) {
             throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Authenticated request to a potentially state-changing URL was blocked.');
           }
-          if (Object.keys(authHeaders).length > 0 && target.url.protocol !== 'https:') {
+          if (hasCredentials && target.url.protocol !== 'https:') {
             throw new SafeHttpError('AUTH_HEADERS_REQUIRE_HTTPS', 'Authentication headers may only be sent to an HTTPS target.');
           }
         }
-        const requestHeaders = target.url.protocol === 'https:' && target.url.origin === initialOrigin
-          ? authHeaders
-          : {};
+        const requestHeaders: Record<string, string> =
+          target.url.protocol === 'https:' && target.url.origin === initialOrigin
+            ? { ...authHeaders }
+            : {};
+        if (hasCredentials && target.url.origin === initialOrigin && target.url.protocol === 'https:') {
+          const cookieHeader = cookieHeaderForUrl(cookies, target.url);
+          if (cookieHeader !== undefined) requestHeaders.cookie = cookieHeader;
+        }
         const response = await Promise.race([
           transport(
             target,
