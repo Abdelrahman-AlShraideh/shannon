@@ -192,6 +192,42 @@ describe('Scope-aware crawler', () => {
     assert.ok(!requested.includes('https://example.com/public'));
   });
 
+  it('blocks potentially state-changing URLs when auth headers are configured', async () => {
+    let called = false;
+    const request: SafeRequest = async url => {
+      called = true;
+      return htmlResponse(url, '<a href="/profile">Profile</a>');
+    };
+
+    await assert.rejects(
+      crawlTarget('https://example.com/logout', scope, {
+        headers: { authorization: 'Bearer test-token' },
+      }, request),
+      /potentially state-changing/,
+    );
+    assert.equal(called, false);
+  });
+
+  it('skips logout and delete links during authenticated crawling', async () => {
+    const requested: string[] = [];
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      return htmlResponse(
+        url,
+        '<a href="/logout">Logout</a><a href="/delete/account">Delete</a><a href="/profile">Profile</a>',
+      );
+    };
+
+    await crawlTarget('https://example.com/', scope, {
+      maxPages: 5,
+      headers: { cookie: 'session=test' },
+    }, request);
+
+    assert.ok(!requested.includes('https://example.com/logout'));
+    assert.ok(!requested.includes('https://example.com/delete/account'));
+    assert.ok(requested.includes('https://example.com/profile'));
+  });
+
   it('honors page and depth limits', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async (url) => {
