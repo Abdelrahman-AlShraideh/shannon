@@ -90,6 +90,18 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /inventory only, not evidence of a vulnerability/);
   });
 
+  it('fails closed for malformed URLs in persisted reports', () => {
+    const malformed: CrawlResult = {
+      ...crawl,
+      startUrl: 'not a valid URL?token=private-secret',
+    };
+    const report = createBlackboxReport(malformed);
+    const serialized = JSON.stringify(report);
+
+    assert.equal(report.startUrl, '[REDACTED_URL]');
+    assert.ok(!serialized.includes('private-secret'));
+  });
+
   it('renders Markdown with an explicit non-exploitability caveat', () => {
     const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
 
