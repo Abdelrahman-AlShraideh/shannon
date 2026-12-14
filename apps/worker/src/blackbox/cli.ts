@@ -332,7 +332,7 @@ async function main(): Promise<void> {
     if (process.exitCode === undefined) process.exitCode = 5;
   }
 
-  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; sitemap URLs: ${result.report.summary.sitemapDiscovered}; robots hints: ${result.report.summary.robotsHints}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
+  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; parameter names: ${result.report.summary.parameterNames}; sitemap URLs: ${result.report.summary.sitemapDiscovered}; robots hints: ${result.report.summary.robotsHints}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
   process.stdout.write(`Reports written to: ${options.outputPath}\n`);
   if (result.aiTriageError) {
     process.stderr.write(`AI triage failed; deterministic reports were preserved: ${result.aiTriageError}\n`);
