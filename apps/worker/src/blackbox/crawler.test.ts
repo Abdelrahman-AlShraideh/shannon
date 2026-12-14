@@ -118,6 +118,28 @@ describe('Scope-aware crawler', () => {
     assert.equal(result.failures.length, 0);
   });
 
+  it('never forwards authentication headers to a different explicitly allowed origin', async () => {
+    const requested: Array<{ url: string; headers?: Readonly<Record<string, string>> }> = [];
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'api.example.com'],
+    };
+    const request: SafeRequest = async (url, _scope, options) => {
+      requested.push({ url, headers: options?.headers });
+      return htmlResponse(url, url.endsWith('/') ? '<a href="https://api.example.com/profile">API</a>' : '<title>API</title>');
+    };
+
+    await crawlTarget('https://example.com/', multiHostScope, {
+      headers: { authorization: 'Bearer test-token' },
+    }, request);
+
+    assert.deepEqual(requested.map(item => item.url), [
+      'https://example.com/',
+      'https://api.example.com/profile',
+    ]);
+    assert.deepEqual(requested[0]?.headers, { authorization: 'Bearer test-token' });
+    assert.deepEqual(requested[1]?.headers, {});
+  });
   it('fetches only bounded same-origin JavaScript assets when script discovery is enabled', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async url => {
