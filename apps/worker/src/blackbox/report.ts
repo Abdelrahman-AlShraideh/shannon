@@ -1,5 +1,6 @@
 import type { CrawlResult } from './crawler.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
+import type { AiTriageResult } from './ai-triage.js';
 
 export interface BlackboxReportFinding extends HeaderFinding {
   readonly url: string;
@@ -15,10 +16,12 @@ export interface BlackboxReport {
     readonly requestFailures: number;
     readonly observations: number;
     readonly endpointReferences: number;
+    readonly aiHypotheses: number;
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
   readonly failures: CrawlResult['failures'];
+  readonly aiTriage?: AiTriageResult;
 }
 
 export interface SarifLog {
@@ -86,6 +89,7 @@ function markdownCell(value: string): string {
 export function createBlackboxReport(
   crawl: CrawlResult,
   generatedAt = new Date().toISOString(),
+  aiTriage?: AiTriageResult,
 ): BlackboxReport {
   const pages = crawl.pages.map(page => ({
     ...page,
@@ -119,10 +123,12 @@ export function createBlackboxReport(
       endpointReferences: new Set(crawl.pages.flatMap(page =>
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
+      aiHypotheses: aiTriage?.hypotheses.length ?? 0,
     },
     findings,
     pages,
     failures,
+    ...(aiTriage !== undefined && { aiTriage }),
   };
 }
 
@@ -136,6 +142,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Request failures: ${report.summary.requestFailures}`,
     `- Observations: ${report.summary.observations}`,
     `- Endpoint references: ${report.summary.endpointReferences}`,
+    `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
     '',
     '> These results are automated security-header observations. They are not proof of exploitability and require manual review.',
     '',
@@ -155,6 +162,32 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `- URL: ${finding.url}`,
         `- Evidence: ${finding.evidence}`,
         `- Recommendation: ${finding.recommendation}`,
+        '',
+      );
+    }
+  }
+
+  lines.push('## AI Triage Hypotheses', '');
+  if (!report.aiTriage || report.aiTriage.hypotheses.length === 0) {
+    lines.push('No AI hypotheses were generated.', '');
+  } else {
+    lines.push(
+      `Model: ${report.aiTriage.model}`,
+      '',
+      '> AI-generated hypotheses are unverified leads, not confirmed vulnerabilities. Validate manually before reporting.',
+      '',
+    );
+    for (const hypothesis of report.aiTriage.hypotheses) {
+      lines.push(
+        `### ${hypothesis.title}`,
+        '',
+        `- Status: ${hypothesis.status}`,
+        `- Category: ${hypothesis.category}`,
+        `- Severity estimate: ${hypothesis.severity}`,
+        `- Confidence estimate: ${hypothesis.confidence}`,
+        `- Rationale: ${hypothesis.rationale}`,
+        `- Evidence URLs: ${hypothesis.evidenceUrls.map(markdownCell).join(', ')}`,
+        `- Safe verification: ${hypothesis.safeVerification}`,
         '',
       );
     }
