@@ -36,14 +36,14 @@ const POLICY_KEYS = new Set([
 ]);
 
 function normalizeHost(value: string): string | null {
-  const host = value.trim().toLowerCase().replace(/\\.$/u, '');
+  const host = value.trim().toLowerCase().replace(/\.$/u, '');
 
   if (!host || host.includes('*') || host.includes('/') || host.includes(':')) {
     return null;
   }
 
   try {
-    const parsed = new URL(`https://${host}`);
+    const parsed = new URL(\`https://\${host}\`);
     return parsed.hostname === host ? host : null;
   } catch {
     return null;
@@ -80,7 +80,7 @@ function pathVariants(pathname: string): string[] | null {
       return null;
     }
 
-    if (decoded.includes('\\') || /[\\u0000-\\u001f\\u007f]/u.test(decoded)) {
+    if (decoded.includes('\\') || /[\u0000-\u001f\u007f]/u.test(decoded)) {
       return null;
     }
 
@@ -140,11 +140,11 @@ function validatePolicy(scope: BlackboxScope): boolean {
 
 function pathMatchesPrefix(pathname: string, prefix: string): boolean {
   const normalized = prefix.length > 1
-    ? prefix.replace(/\\/+$/u, '')
+    ? prefix.replace(/\/+$/u, '')
     : prefix;
 
   return pathname === normalized ||
-    pathname.startsWith(normalized === '/' ? '/' : `${normalized}/`);
+    pathname.startsWith(normalized === '/' ? '/' : \`\${normalized}/\`);
 }
 
 function pathIsExcluded(
