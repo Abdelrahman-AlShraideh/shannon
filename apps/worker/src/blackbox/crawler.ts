@@ -261,13 +261,13 @@ export async function crawlTarget(
     }
 
     for (const candidate of sitemapCandidates.slice(0, 3)) {
-      let sitemapDecision;
+      let resolvedSitemapUrl: string;
       try {
-        const resolved = new URL(candidate, origin).toString();
-        sitemapDecision = validateTargetUrl(resolved, scope);
+        resolvedSitemapUrl = new URL(candidate, origin).toString();
       } catch {
         continue;
       }
+      const sitemapDecision = validateTargetUrl(resolvedSitemapUrl, scope);
       if (!sitemapDecision.allowed) continue;
 
       try {
