@@ -139,7 +139,9 @@ describe('ARTEX integration', () => {
       baseUrl: 'http://127.0.0.1:8787',
       token: 'session-token',
     }, {
-      targetUrl: 'https://example.com/',
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
       report,
     }, fetcher), /task 125 was created, but operator scope approval could not be verified/);
   });
