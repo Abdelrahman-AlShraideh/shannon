@@ -61,6 +61,33 @@ describe('Blackbox report generation', () => {
     assert.match(renderMarkdownReport(report), /Parameter names discovered: 3/);
   });
 
+  it('classifies passive parameter names and redacts sensitive names', () => {
+    const parameterCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        references: [{
+          url: 'https://example.com/search?q=hello&page=2&api_key=secret',
+          kind: 'navigation',
+          parameters: ['q', 'page', 'api_key', 'user_id', 'redirect'],
+        }],
+      }],
+    };
+    const report = createBlackboxReport(parameterCrawl);
+    assert.deepEqual(report.parameterInventory, [
+      { name: 'user_id', category: 'identifier', occurrences: 1, referenceCount: 1 },
+      { name: 'page', category: 'pagination', occurrences: 1, referenceCount: 1 },
+      { name: 'q', category: 'search', occurrences: 1, referenceCount: 1 },
+      { name: '[REDACTED]', category: 'sensitive', occurrences: 1, referenceCount: 1 },
+      { name: 'redirect', category: 'redirect', occurrences: 1, referenceCount: 1 },
+    ]);
+    const markdown = renderMarkdownReport(report);
+    assert.match(markdown, /Passive Parameter Inventory/);
+    assert.doesNotMatch(markdown, /api_key/);
+    assert.match(markdown, /\[REDACTED\]/);
+    assert.match(markdown, /inventory only, not evidence of a vulnerability/);
+  });
+
   it('renders Markdown with an explicit non-exploitability caveat', () => {
     const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
 
