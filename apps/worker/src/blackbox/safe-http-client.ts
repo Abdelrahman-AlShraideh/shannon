@@ -12,6 +12,7 @@ export interface SafeHttpOptions {
   timeoutMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
+  headers?: Readonly<Record<string, string>>;
 }
 
 export interface SafeHttpResponse {
@@ -31,7 +32,10 @@ export type SafeHttpErrorCode =
   | 'RESPONSE_TOO_LARGE'
   | 'UNSUPPORTED_CONTENT_ENCODING'
   | 'REQUEST_TIMEOUT'
-  | 'REQUEST_FAILED';
+  | 'REQUEST_FAILED'
+  | 'INVALID_AUTH_HEADERS'
+  | 'AUTH_HEADERS_REQUIRE_HTTPS'
+  | 'STATE_CHANGING_URL_BLOCKED';
 
 export class SafeHttpError extends Error {
   constructor(
@@ -62,11 +66,19 @@ export type SafeHttpTransport = (
   timeoutMs: number,
   maxResponseBytes: number,
   signal: AbortSignal,
+  headers?: Readonly<Record<string, string>>,
 ) => Promise<SafeHttpTransportResponse>;
 
 export type SafeResolver = (
   hostname: string,
 ) => Promise<Array<{ address: string; family: number }>>;
+
+const MAX_TIMEOUT_MS = 120_000;
+const MAX_RESPONSE_BYTES = 10_000_000;
+const MAX_REDIRECTS = 10;
+const ALLOWED_AUTH_HEADERS = new Set([
+  'authorization', 'cookie', 'x-api-key', 'x-auth-token', 'x-csrf-token', 'x-xsrf-token',
+]);
 
 const requestOnce: SafeHttpTransport = (
   target,
@@ -74,6 +86,7 @@ const requestOnce: SafeHttpTransport = (
   timeoutMs,
   maxResponseBytes,
   signal,
+  authHeaders = {},
 ) => new Promise((resolve, reject) => {
   const isHttps = target.url.protocol === 'https:';
 
@@ -82,6 +95,7 @@ const requestOnce: SafeHttpTransport = (
     accept: '*/*',
     'accept-encoding': 'identity',
     connection: 'close',
+    ...authHeaders,
   };
 
   let settled = false;
@@ -220,6 +234,38 @@ const requestOnce: SafeHttpTransport = (
 
 export const safeNodeHttpTransport = requestOnce;
 
+function isPotentiallyStateChangingUrl(url: URL): boolean {
+  const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
+  if (riskySegment.test(url.pathname)) return true;
+  for (const [key, value] of url.searchParams) {
+    if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+  }
+  return false;
+}
+function normalizeAuthHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
+  if (headers === undefined) return {};
+  if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) {
+    throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Authentication headers must be a plain object.');
+  }
+  const entries = Object.entries(headers);
+  if (entries.length > 6) throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Too many authentication headers were supplied.');
+  const normalized: Record<string, string> = {};
+  let totalLength = 0;
+  for (const [rawName, value] of entries) {
+    const name = rawName.toLowerCase();
+    if (!ALLOWED_AUTH_HEADERS.has(name) || typeof value !== 'string' || value.length === 0) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', `Authentication header is not allowed: ${rawName}`);
+    }
+    if (value.length > 4096 || /[\r\n\x00-\x1f\x7f]/u.test(value)) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', `Authentication header value is invalid: ${rawName}`);
+    }
+    totalLength += name.length + value.length;
+    if (totalLength > 8192) throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Authentication headers exceed the 8 KB limit.');
+    if (normalized[name] !== undefined) throw new SafeHttpError('INVALID_AUTH_HEADERS', `Duplicate authentication header: ${name}`);
+    normalized[name] = value;
+  }
+  return normalized;
+}
 export function createSafeHttpClient(
   transport: SafeHttpTransport = requestOnce,
   resolver?: SafeResolver,
@@ -242,10 +288,10 @@ export function createSafeHttpClient(
     }
 
     if (
-      !Number.isInteger(timeoutMs) || timeoutMs < 1 ||
-      !Number.isInteger(maxResponseBytes) || maxResponseBytes < 1 ||
-      !Number.isInteger(maxRedirects) ||
-      maxRedirects < 0 || maxRedirects > 10
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS ||
+      !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES ||
+      !Number.isSafeInteger(maxRedirects) ||
+      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS
     ) {
       throw new SafeHttpError(
         'REQUEST_FAILED',
@@ -253,118 +299,165 @@ export function createSafeHttpClient(
       );
     }
 
+    const authHeaders = normalizeAuthHeaders(options.headers);
     let currentUrl = rawUrl;
+    let initialOrigin: string | undefined;
     let redirects = 0;
+    const controller = new AbortController();
+    const deadlineAt = Date.now() + timeoutMs;
+    let timeoutTimer: NodeJS.Timeout | undefined;
 
-    while (true) {
-      const validation = await validateTarget(
-        currentUrl,
-        scope,
-        resolver,
-      );
-
-      if (!validation.allowed) {
-        throw new SafeHttpError(
-          validation.stage === 'scope'
-            ? 'SCOPE_REJECTED'
-            : 'NETWORK_REJECTED',
-          `Target rejected: ${validation.reason}`,
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutTimer = setTimeout(() => {
+        const timeoutError = new SafeHttpError(
+          'REQUEST_TIMEOUT',
+          'HTTP operation exceeded its total time limit.',
         );
+        controller.abort(timeoutError);
+        reject(timeoutError);
+      }, timeoutMs);
+    });
+
+    const remainingTime = (): number => {
+      if (controller.signal.aborted) {
+        throw controller.signal.reason instanceof Error
+          ? controller.signal.reason
+          : new SafeHttpError('REQUEST_TIMEOUT', 'HTTP operation timed out.');
       }
 
-      const address = validation.addresses[0];
-      const family = address ? isIP(address) : 0;
-
-      if (!address || family === 0) {
-        throw new SafeHttpError(
-          'NETWORK_REJECTED',
-          'No valid pinned IP address was available.',
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) {
+        const timeoutError = new SafeHttpError(
+          'REQUEST_TIMEOUT',
+          'HTTP operation exceeded its total time limit.',
         );
+        controller.abort(timeoutError);
+        throw timeoutError;
       }
 
-      const target: SafeHttpTarget = {
-        url: new URL(validation.url),
-        address,
-        family,
-      };
+      return remaining;
+    };
 
-      const controller = new AbortController();
-      let timeoutTimer: NodeJS.Timeout | undefined;
+    const operation = async (): Promise<SafeHttpResponse> => {
+      while (true) {
+        remainingTime();
 
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timeoutTimer = setTimeout(() => {
-          const timeoutError = new SafeHttpError(
-            'REQUEST_TIMEOUT',
-            'HTTP request exceeded its total time limit.',
+        const validation = await Promise.race([
+          validateTarget(currentUrl, scope, resolver),
+          timeoutPromise,
+        ]);
+
+        // DNS resolution may finish after the deadline. Never allow a late
+        // validation result to start a network request.
+        const requestBudgetMs = remainingTime();
+
+        if (!validation.allowed) {
+          throw new SafeHttpError(
+            validation.stage === 'scope'
+              ? 'SCOPE_REJECTED'
+              : 'NETWORK_REJECTED',
+            `Target rejected: ${validation.reason}`,
           );
+        }
 
-          controller.abort(timeoutError);
-          reject(timeoutError);
-        }, timeoutMs);
-      });
+        const address = validation.addresses[0];
+        const family = address ? isIP(address) : 0;
 
-      let response: SafeHttpTransportResponse;
+        if (!address || family === 0) {
+          throw new SafeHttpError(
+            'NETWORK_REJECTED',
+            'No valid pinned IP address was available.',
+          );
+        }
 
-      try {
-        response = await Promise.race([
+        const target: SafeHttpTarget = {
+          url: new URL(validation.url),
+          address,
+          family,
+        };
+
+        if (initialOrigin === undefined) {
+          initialOrigin = target.url.origin;
+          if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(target.url)) {
+            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Authenticated request to a potentially state-changing URL was blocked.');
+          }
+          if (Object.keys(authHeaders).length > 0 && target.url.protocol !== 'https:') {
+            throw new SafeHttpError('AUTH_HEADERS_REQUIRE_HTTPS', 'Authentication headers may only be sent to an HTTPS target.');
+          }
+        }
+        const requestHeaders = target.url.protocol === 'https:' && target.url.origin === initialOrigin
+          ? authHeaders
+          : {};
+        const response = await Promise.race([
           transport(
             target,
             method,
-            timeoutMs,
+            requestBudgetMs,
             maxResponseBytes,
             controller.signal,
+            requestHeaders,
           ),
           timeoutPromise,
         ]);
-      } finally {
-        if (timeoutTimer) clearTimeout(timeoutTimer);
+
+        remainingTime();
+
+        if (response.body.length > maxResponseBytes) {
+          throw new SafeHttpError(
+            'RESPONSE_TOO_LARGE',
+            'Response exceeded the configured size limit.',
+          );
+        }
+
+        const status = response.statusCode;
+        const isRedirect = [301, 302, 303, 307, 308].includes(status);
+
+        if (!isRedirect || !response.headers.location) {
+          return { ...response, redirects };
+        }
+
+        if (redirects >= maxRedirects) {
+          throw new SafeHttpError(
+            'REDIRECT_LIMIT',
+            'Maximum redirect count exceeded.',
+          );
+        }
+
+        let nextUrl: URL;
+
+        try {
+          nextUrl = new URL(response.headers.location, target.url);
+        } catch {
+          throw new SafeHttpError(
+            'INVALID_REDIRECT',
+            'Redirect location is invalid.',
+          );
+        }
+
+        if (
+          !['http:', 'https:'].includes(nextUrl.protocol) ||
+          nextUrl.username ||
+          nextUrl.password
+        ) {
+          throw new SafeHttpError(
+            'INVALID_REDIRECT',
+            'Redirect destination is not allowed.',
+          );
+        }
+
+        if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(nextUrl)) {
+          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked during authenticated request.');
+        }
+
+        currentUrl = nextUrl.toString();
+        redirects++;
       }
+    };
 
-      if (response.body.length > maxResponseBytes) {
-        throw new SafeHttpError(
-          'RESPONSE_TOO_LARGE',
-          'Response exceeded the configured size limit.',
-        );
-      }
-
-      const status = response.statusCode;
-      const isRedirect = [301, 302, 303, 307, 308].includes(status);
-
-      if (!isRedirect || !response.headers.location) {
-        return { ...response, redirects };
-      }
-
-      if (redirects >= maxRedirects) {
-        throw new SafeHttpError(
-          'REDIRECT_LIMIT',
-          'Maximum redirect count exceeded.',
-        );
-      }
-
-      let nextUrl: URL;
-
-      try {
-        nextUrl = new URL(response.headers.location, target.url);
-      } catch {
-        throw new SafeHttpError(
-          'INVALID_REDIRECT',
-          'Redirect location is invalid.',
-        );
-      }
-
-      if (
-        !['http:', 'https:'].includes(nextUrl.protocol) ||
-        nextUrl.username ||
-        nextUrl.password
-      ) {
-        throw new SafeHttpError(
-          'INVALID_REDIRECT',
-          'Redirect destination is not allowed.',
-        );
-      }
-
-      currentUrl = nextUrl.toString();
-      redirects++;
+    try {
+      return await Promise.race([operation(), timeoutPromise]);
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
     }
   };
 }
