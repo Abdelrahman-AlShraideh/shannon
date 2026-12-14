@@ -143,7 +143,7 @@ export async function createArtexCoverageTask(
     'Do not perform denial-of-service, destructive state changes, credential stuffing, brute force, or data exfiltration. Prefer non-destructive verification and require approval for actions that may affect data or availability.',
     'Report reproducible evidence, confidence, impact, and remediation. Distinguish verified vulnerabilities from hypotheses and configuration observations.',
     '',
-    `Local discovery summary: ${input.report.summary.pagesVisited} pages, ${input.report.summary.endpointReferences} endpoint references, ${input.report.summary.headerFindings} deterministic observations, ${input.report.summary.aiHypotheses} unverified AI hypotheses.`,
+    `Local discovery summary: ${input.report.summary.pagesVisited} pages, ${input.report.summary.endpointReferences} endpoint references, ${input.report.summary.observations} deterministic observations, ${input.report.summary.aiHypotheses} unverified AI hypotheses.`,
     'Local observations:',
     ...(localFindings.length > 0 ? localFindings : ['- No deterministic observations were recorded.']),
     'Discovered in-scope pages:',
