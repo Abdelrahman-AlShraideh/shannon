@@ -388,4 +388,54 @@ describe('Safe HTTP Client', () => {
       { code: 'INVALID_REDIRECT' },
     );
   });
+
+  it('applies the total deadline to DNS validation and never sends after DNS times out', async () => {
+    let transportCalled = false;
+    const slowResolver = async () => new Promise<Array<{address: string; family: number}>>(() => {});
+    const transport: SafeHttpTransport = async () => {
+      transportCalled = true;
+      return response();
+    };
+
+    const client = createSafeHttpClient(transport, slowResolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, { timeoutMs: 25 }),
+      { code: 'REQUEST_TIMEOUT' },
+    );
+
+    assert.equal(transportCalled, false);
+  });
+
+  it('shares one time budget across redirects instead of resetting the timeout', async () => {
+    const budgets: number[] = [];
+    let calls = 0;
+    const transport: SafeHttpTransport = async (target, _method, timeout) => {
+      budgets.push(timeout);
+      calls++;
+
+      if (calls === 1) {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return {
+          ...response(302, '', { location: '/next' }),
+          url: target.url.toString(),
+        };
+      }
+
+      return {
+        ...response(200, 'Done'),
+        url: target.url.toString(),
+      };
+    };
+
+    const client = createSafeHttpClient(transport, resolver);
+    const result = await client('https://example.com/', scope, {
+      timeoutMs: 500,
+    });
+
+    assert.equal(result.statusCode, 200);
+    assert.equal(calls, 2);
+    assert.equal(budgets.length, 2);
+    assert.ok(budgets[1]! < budgets[0]! - 10);
+  });
 });
