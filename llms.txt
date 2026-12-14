@@ -17,6 +17,7 @@ Use this file as the concise entry point for AI agents and LLMs reading this rep
 - [Workspaces and Resuming](docs/workspaces.md): Workspace storage, naming, resuming interrupted scans, and examples.
 - [Safety and Limitations](docs/safety.md): Authorized-use requirements, non-production guidance, mutative effects, model caveats, scope limits, cost, and performance.
 - [Coverage and Roadmap](docs/coverage-roadmap.md): Current Shannon coverage and roadmap direction.
+- [Experimental Blackbox Agent](docs/blackbox-agent.md): Scope enforcement, network safety, pinned HTTP requests, bounded crawling, and current limitations in this fork.
 
 ## Experimental
 
