@@ -10,6 +10,14 @@ export interface CrawlOptions {
   readonly maxResponseBytes?: number;
 }
 
+export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
+
+export interface DiscoveredReference {
+  readonly url: string;
+  readonly kind: DiscoveredReferenceKind;
+  readonly method?: string;
+}
+
 export interface CrawledPage {
   readonly url: string;
   readonly statusCode: number;
@@ -17,6 +25,7 @@ export interface CrawledPage {
   readonly contentType: string;
   readonly title?: string;
   readonly links: readonly string[];
+  readonly references: readonly DiscoveredReference[];
   readonly headerFindings: readonly HeaderFinding[];
 }
 
@@ -54,25 +63,75 @@ function normalizeExtractedValue(value: string): string {
  * This deliberately avoids form actions, scripts, frames, and resource URLs because
  * crawling those automatically can cause side effects or expand the request surface.
  */
-export function extractHtmlLinks(html: string, baseUrl: string): string[] {
-  const links = new Set<string>();
-  const hrefPattern = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu;
+function readAttribute(tag: string, attribute: string): string | undefined {
+  const pattern = new RegExp(`\\\\b${attribute}\\\\s*=\\\\s*(?:"([^"]*)"|'([^']*)'|([^\\\\s>]+))`, 'iu');
+  const match = pattern.exec(tag);
+  const value = match?.[1] ?? match?.[2] ?? match?.[3];
+  return value === undefined ? undefined : normalizeExtractedValue(value);
+}
 
-  for (const match of html.matchAll(hrefPattern)) {
-    const raw = normalizeExtractedValue(match[1] ?? match[2] ?? match[3] ?? '');
-    if (!raw || raw.startsWith('#')) continue;
+function resolveReference(
+  raw: string | undefined,
+  baseUrl: string,
+  kind: DiscoveredReferenceKind,
+  method?: string,
+): DiscoveredReference | undefined {
+  if (!raw || raw.startsWith('#')) return undefined;
+  try {
+    const url = new URL(raw, baseUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    url.hash = '';
+    return {
+      url: url.toString(),
+      kind,
+      ...(method !== undefined && { method }),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
-    try {
-      const url = new URL(raw, baseUrl);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
-      url.hash = '';
-      links.add(url.toString());
-    } catch {
-      // Ignore malformed links; one bad link must not stop the crawl.
-    }
+/**
+ * Extract a passive endpoint/resource inventory. Only navigation links are followed;
+ * form actions and script/API references are recorded but never submitted or fetched here.
+ */
+export function extractHtmlReferences(html: string, baseUrl: string): DiscoveredReference[] {
+  const references = new Map<string, DiscoveredReference>();
+
+  const add = (reference: DiscoveredReference | undefined): void => {
+    if (!reference) return;
+    const key = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
+    references.set(key, reference);
+  };
+
+  for (const match of html.matchAll(/<a\\b[^>]*>/giu)) {
+    const tag = match[0];
+    add(resolveReference(readAttribute(tag, 'href'), baseUrl, 'navigation'));
   }
 
-  return [...links];
+  for (const match of html.matchAll(/<form\\b[^>]*>/giu)) {
+    const tag = match[0];
+    const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
+    add(resolveReference(readAttribute(tag, 'action') ?? baseUrl, baseUrl, 'form', method));
+  }
+
+  for (const match of html.matchAll(/<script\\b[^>]*>/giu)) {
+    add(resolveReference(readAttribute(match[0], 'src'), baseUrl, 'script'));
+  }
+
+  const apiPattern = /(["'])(\\/(?:api(?:\\/|$)|graphql(?:\\/|$)|rest(?:\\/|$)|v\\d+\\/)[^"'\\s<>]*)\\1/giu;
+  for (const match of html.matchAll(apiPattern)) {
+    add(resolveReference(match[2], baseUrl, 'api-reference'));
+  }
+
+  return [...references.values()];
+}
+
+/** Backwards-compatible navigation-only extractor used by the crawler queue. */
+export function extractHtmlLinks(html: string, baseUrl: string): string[] {
+  return extractHtmlReferences(html, baseUrl)
+    .filter(reference => reference.kind === 'navigation')
+    .map(reference => reference.url);
 }
 
 function getHeaderValue(
@@ -176,6 +235,7 @@ export async function crawlTarget(
         depth: item.depth,
         contentType,
         links: [],
+        references: [],
         headerFindings: analyzeSecurityHeaders(response.headers, {
           isHttps: new URL(response.url).protocol === 'https:',
         }),
@@ -184,14 +244,22 @@ export async function crawlTarget(
     }
 
     const html = response.body.toString('utf8');
-    const inScopeLinks = extractHtmlLinks(html, response.url)
-      .map(link => validateTargetUrl(link, scope))
-      .filter((decision): decision is Extract<ScopeDecision, { allowed: true }> =>
-        decision.allowed,
-      )
-      .map(decision => decision.normalizedUrl);
+    const references = extractHtmlReferences(html, response.url)
+      .map(reference => {
+        const decision = validateTargetUrl(reference.url, scope);
+        if (!decision.allowed) return undefined;
+        return {
+          ...reference,
+          url: decision.normalizedUrl,
+        };
+      })
+      .filter((reference): reference is DiscoveredReference => reference !== undefined);
 
-    const uniqueLinks = [...new Set(inScopeLinks)];
+    const uniqueLinks = [...new Set(
+      references
+        .filter(reference => reference.kind === 'navigation')
+        .map(reference => reference.url),
+    )];
     const title = extractTitle(html);
 
     pages.push({
@@ -201,6 +269,7 @@ export async function crawlTarget(
       contentType,
       ...(title !== undefined && { title }),
       links: uniqueLinks,
+      references,
       headerFindings: analyzeSecurityHeaders(response.headers, {
         isHttps: new URL(response.url).protocol === 'https:',
       }),
