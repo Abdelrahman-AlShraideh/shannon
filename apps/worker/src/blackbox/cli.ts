@@ -165,6 +165,9 @@ async function main(): Promise<void> {
   let authHeaders: Record<string, string> | undefined;
   if (options.headersFile) {
     const headerStats = await stat(options.headersFile);
+    if (!headerStats.isFile() || headerStats.size > 16_384) {
+      throw new Error('Headers file must be a regular file no larger than 16 KB.');
+    }
     if (process.platform !== 'win32' && (headerStats.mode & 0o077) !== 0) {
       throw new Error('Headers file permissions are too broad; run chmod 600 on the file.');
     }
