@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
 import type { BlackboxScope } from './scope.js';
+import { createOpenAiCompatibleTriage } from './ai-triage.js';
 
 interface CliOptions {
   readonly url: string;
@@ -15,6 +16,7 @@ interface CliOptions {
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
   readonly probeOptions: boolean;
+  readonly aiTriage: boolean;
 }
 
 function printHelp(): void {
@@ -35,6 +37,7 @@ Options:
   --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
+  --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
@@ -67,6 +70,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
 
   const values = new Map<string, string>();
   let probeOptions = false;
+  let aiTriage = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes',
@@ -77,8 +81,13 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag && booleanFlags.has(flag)) {
-      if (probeOptions) throw new Error('Option --probe-options was supplied more than once');
-      probeOptions = true;
+      if (flag === '--probe-options') {
+        if (probeOptions) throw new Error('Option --probe-options was supplied more than once');
+        probeOptions = true;
+      } else {
+        if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
+        aiTriage = true;
+      }
       continue;
     }
     if (flag === authorizationFlag) {
@@ -123,6 +132,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       '--max-response-bytes',
     ),
     probeOptions,
+    aiTriage,
   };
 }
 
@@ -139,12 +149,22 @@ async function main(): Promise<void> {
   }
 
   const scope = rawScope as BlackboxScope;
+  const aiTriageProvider = options.aiTriage
+    ? createOpenAiCompatibleTriage({
+        apiKey: process.env.OPENAI_API_KEY ?? '',
+        model: process.env.OPENAI_MODEL ?? '',
+        ...(process.env.OPENAI_BASE_URL !== undefined && {
+          baseUrl: process.env.OPENAI_BASE_URL,
+        }),
+      })
+    : undefined;
   const result = await runBlackboxAssessment(options.url, scope, {
     maxPages: options.maxPages,
     maxDepth: options.maxDepth,
     timeoutMs: options.timeoutMs,
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
+    ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
   await mkdir(path.dirname(options.outputPath), { recursive: true });
@@ -164,7 +184,7 @@ async function main(): Promise<void> {
     }),
   ]);
 
-  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; request failures: ${result.report.summary.requestFailures}.\n`);
+  process.stdout.write(`Assessment complete. Pages: ${result.report.summary.pagesVisited}; observations: ${result.report.summary.observations}; endpoint references: ${result.report.summary.endpointReferences}; AI hypotheses: ${result.report.summary.aiHypotheses}; request failures: ${result.report.summary.requestFailures}.\n`);
   process.stdout.write(`Reports written to: ${options.outputPath}\n`);
   if (result.report.summary.requestFailures > 0) process.exitCode = 2;
 }
