@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
 import { loadPlaywrightCookies } from './playwright-storage-state.js';
 import path from 'node:path';
@@ -29,6 +30,45 @@ interface CliOptions {
   readonly artexConfirmDomainEgress: boolean;
   readonly artexTimeoutSeconds: number;
   readonly findingsStorePath: string;
+}
+
+async function readBoundedRegularFile(
+  filePath: string,
+  maxBytes: number,
+  label: string,
+  requirePrivatePermissions = false,
+): Promise<string> {
+  if (process.platform === 'win32') {
+    try {
+      const linkInfo = await lstat(filePath);
+      if (linkInfo.isSymbolicLink()) throw new Error('symlink');
+    } catch {
+      throw new Error(`${label} must be a regular, non-symlink file no larger than ${maxBytes} bytes.`);
+    }
+  }
+
+  const flags = process.platform === 'win32'
+    ? 'r'
+    : constants.O_RDONLY | constants.O_NOFOLLOW;
+  let handle: FileHandle;
+  try {
+    handle = await open(filePath, flags);
+  } catch {
+    throw new Error(`${label} must be a regular, non-symlink file no larger than ${maxBytes} bytes.`);
+  }
+
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile() || metadata.size > maxBytes) {
+      throw new Error(`${label} must be a regular file no larger than ${maxBytes} bytes.`);
+    }
+    if (requirePrivatePermissions && process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
+      throw new Error(`${label} permissions are too broad; run chmod 600 on the file.`);
+    }
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
 }
 
 function printHelp(): void {
@@ -240,7 +280,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const rawScope: unknown = JSON.parse(await readFile(options.scopePath, 'utf8'));
+  const rawScope: unknown = JSON.parse(await readBoundedRegularFile(options.scopePath, 1_000_000, 'Scope file'));
   if (rawScope === null || typeof rawScope !== 'object' || Array.isArray(rawScope)) {
     throw new Error('Scope file must contain a JSON object.');
   }
@@ -252,14 +292,9 @@ async function main(): Promise<void> {
   }
   let authHeaders: Record<string, string> | undefined;
   if (options.headersFile) {
-    const headerStats = await lstat(options.headersFile);
-    if (headerStats.isSymbolicLink() || !headerStats.isFile() || headerStats.size > 16_384) {
-      throw new Error('Headers file must be a regular file no larger than 16 KB.');
-    }
-    if (process.platform !== 'win32' && (headerStats.mode & 0o077) !== 0) {
-      throw new Error('Headers file permissions are too broad; run chmod 600 on the file.');
-    }
-    const parsedHeaders: unknown = JSON.parse(await readFile(options.headersFile, 'utf8'));
+    const parsedHeaders: unknown = JSON.parse(
+      await readBoundedRegularFile(options.headersFile, 16_384, 'Headers file', true),
+    );
     if (
       parsedHeaders === null ||
       typeof parsedHeaders !== 'object' ||
