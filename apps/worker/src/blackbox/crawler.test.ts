@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   crawlTarget,
   extractHtmlLinks,
+  extractHtmlReferences,
   type SafeRequest,
 } from './crawler.js';
 import type { BlackboxScope } from './scope.js';
@@ -46,6 +47,19 @@ describe('HTML link extraction', () => {
     );
 
     assert.deepEqual(links, ['https://example.com/x']);
+  });
+
+  it('records forms, scripts, and API route references without submitting or fetching them', () => {
+    const references = extractHtmlReferences(
+      '<form action="/search" method="post"></form><script src="/assets/app.js"></script><script>const endpoint = "/api/v1/users"</script>',
+      'https://example.com/',
+    );
+
+    assert.deepEqual(references, [
+      { url: 'https://example.com/search', kind: 'form', method: 'POST' },
+      { url: 'https://example.com/assets/app.js', kind: 'script' },
+      { url: 'https://example.com/api/v1/users', kind: 'api-reference' },
+    ]);
   });
 });
 
