@@ -57,6 +57,22 @@ export interface SarifLog {
   }];
 }
 
+const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code)/iu;
+
+function redactUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    for (const key of [...url.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEY.test(key)) {
+        url.searchParams.set(key, '[REDACTED]');
+      }
+    }
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function sarifLevel(severity: HeaderFindingSeverity): 'note' | 'warning' | 'error' {
   if (severity === 'medium') return 'warning';
   if (severity === 'low') return 'note';
@@ -71,7 +87,20 @@ export function createBlackboxReport(
   crawl: CrawlResult,
   generatedAt = new Date().toISOString(),
 ): BlackboxReport {
-  const findings: BlackboxReportFinding[] = crawl.pages.flatMap(page =>
+  const pages = crawl.pages.map(page => ({
+    ...page,
+    url: redactUrl(page.url),
+    links: page.links.map(redactUrl),
+    references: page.references.map(reference => ({
+      ...reference,
+      url: redactUrl(reference.url),
+    })),
+  }));
+  const failures = crawl.failures.map(failure => ({
+    ...failure,
+    url: redactUrl(failure.url),
+  }));
+  const findings: BlackboxReportFinding[] = pages.flatMap(page =>
     page.headerFindings.map(finding => ({
       ...finding,
       url: page.url,
@@ -81,19 +110,19 @@ export function createBlackboxReport(
 
   return {
     schemaVersion: '1.0',
-    target: crawl.startUrl,
+    target: redactUrl(crawl.startUrl),
     generatedAt,
     summary: {
       pagesVisited: crawl.pages.length,
-      requestFailures: crawl.failures.length,
+      requestFailures: failures.length,
       observations: findings.length,
       endpointReferences: new Set(crawl.pages.flatMap(page =>
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
     },
     findings,
-    pages: crawl.pages,
-    failures: crawl.failures,
+    pages,
+    failures,
   };
 }
 
