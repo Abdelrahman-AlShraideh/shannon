@@ -162,13 +162,7 @@ export async function createArtexCoverageTask(
     target_gate: true,
     turbo: false,
     seed_first_intent: false,
-    intercept_rules: [{
-      enabled: true,
-      action: 'allow',
-      kind: ipFamily === 0 ? 'exact_domain' : 'exact_ip',
-      pattern: targetHost,
-      note: 'Operator-confirmed ARTEX target scope from the blackbox assessment CLI.',
-    }],
+
   };
 
   const createResponse = await fetcher(`${baseUrl}/api/tasks`, {
