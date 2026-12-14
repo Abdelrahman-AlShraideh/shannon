@@ -86,20 +86,28 @@ function validateStore(value: unknown): FindingStore {
   return value as unknown as FindingStore;
 }
 
-function fingerprint(target: string, ruleId: string, url: string): string {
-  let safeUrl = url;
+function sanitizeHttpUrl(rawUrl: string): string {
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(rawUrl);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
-      throw new Error('Unsupported finding URL.');
+      throw new Error('Unsupported URL.');
     }
-    parsed.search = '';
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key)) {
+        parsed.searchParams.set(key, '[REDACTED]');
+      }
+    }
     parsed.hash = '';
-    safeUrl = parsed.toString();
+    return parsed.toString();
   } catch {
     throw new FindingStoreError('A finding contains an invalid or unsafe URL.');
   }
-  return createHash('sha256').update([target, ruleId, safeUrl].join('\u0000')).digest('hex');
+}
+
+function fingerprint(target: string, ruleId: string, url: string): string {
+  const canonicalUrl = new URL(sanitizeHttpUrl(url));
+  canonicalUrl.search = '';
+  return createHash('sha256').update([target, ruleId, canonicalUrl.toString()].join('\u0000')).digest('hex');
 }
 
 async function readStore(storePath: string): Promise<FindingStore> {
@@ -120,6 +128,12 @@ async function readStore(storePath: string): Promise<FindingStore> {
 }
 
 async function writeStore(storePath: string, store: FindingStore): Promise<void> {
+  validateStore(store);
+  if (store.findings.length > MAX_FINDINGS) throw new FindingStoreError('Finding store exceeds the finding-count limit.');
+  const serialized = JSON.stringify(store, null, 2) + '\n';
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
+    throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
+  }
   const directory = path.dirname(storePath);
   const fileName = path.basename(storePath);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -140,7 +154,7 @@ async function writeStore(storePath: string, store: FindingStore): Promise<void>
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(temporaryPath, 'wx', 0o600);
-    await handle.writeFile(JSON.stringify(store, null, 2) + '\n', 'utf8');
+    await handle.writeFile(serialized, 'utf8');
     await handle.sync();
     await handle.close();
     handle = undefined;
@@ -165,13 +179,15 @@ export async function syncFindingStore(
 ): Promise<FindingStoreSyncResult> {
   if (!isIsoDate(now)) throw new FindingStoreError('Sync timestamp must be a valid ISO date.');
   const existingStore = await readStore(path.resolve(storePath));
+  const safeTarget = sanitizeHttpUrl(report.target);
   const byFingerprint = new Map(existingStore.findings.map(item => [item.fingerprint, item]));
   const seen = new Set<string>();
   let added = 0;
   let refreshed = 0;
 
   for (const finding of report.findings) {
-    const key = fingerprint(report.target, finding.id, finding.url);
+    const safeUrl = sanitizeHttpUrl(finding.url);
+    const key = fingerprint(safeTarget, finding.id, safeUrl);
     if (seen.has(key)) continue;
     seen.add(key);
     const previous = byFingerprint.get(key);
@@ -183,8 +199,8 @@ export async function syncFindingStore(
       refreshed++;
     } else {
       byFingerprint.set(key, {
-        id: key, fingerprint: key, target: report.target, ruleId: finding.id,
-        title: finding.title, severity: finding.severity, url: finding.url,
+        id: key, fingerprint: key, target: safeTarget, ruleId: finding.id,
+        title: finding.title, severity: finding.severity, url: safeUrl,
         evidence: finding.evidence, recommendation: finding.recommendation,
         status: 'observed', firstSeenAt: now, lastSeenAt: now,
       });
