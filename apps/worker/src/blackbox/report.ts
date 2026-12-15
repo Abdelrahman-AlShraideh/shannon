@@ -1,4 +1,5 @@
 import type { CrawlResult } from './crawler.js';
+import { looksSecretShaped } from '../audit/safe-fields.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
 import type { AiTriageResult } from './ai-triage.js';
 import { analyzeParameterInventory, sanitizeParameterName, type ParameterInventoryEntry } from './parameter-analysis.js';
@@ -84,6 +85,9 @@ function sanitizeContentType(rawContentType: string): string {
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
+    url.username = '';
+    url.password = '';
+    url.hash = '';
     const queryEntries = [...url.searchParams.entries()];
     if (queryEntries.length > 0) {
       url.search = '';
@@ -96,7 +100,12 @@ function redactUrl(rawUrl: string): string {
     }
     const segments = url.pathname.split('/');
     for (let index = 1; index < segments.length; index++) {
-      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+      const previous = decodeURIComponent(segments[index - 1] ?? '').toLowerCase();
+      const current = decodeURIComponent(segments[index] ?? '');
+      if (
+        SENSITIVE_PATH_MARKERS.has(previous) ||
+        looksSecretShaped(current)
+      ) {
         segments[index] = '[REDACTED]';
       }
     }
