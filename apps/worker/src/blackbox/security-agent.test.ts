@@ -39,6 +39,7 @@ describe('AI-planned safe Blackbox agent', () => {
       planChecks: async () => [
         { targetId: 'target-1', kind: 'options' },
         { targetId: 'target-1', kind: 'reflected-markup' },
+        { targetId: 'target-1', kind: 'cors' },
         { targetId: 'unknown-target', kind: 'options' },
       ],
     };
@@ -50,7 +51,13 @@ describe('AI-planned safe Blackbox agent', () => {
         return {
           url,
           statusCode: 204,
-          headers: { allow: 'GET, OPTIONS, TRACE' },
+          headers: {
+            allow: 'GET, OPTIONS, TRACE',
+            ...(options?.headers?.origin === 'https://shannon-probe.invalid' && {
+              'access-control-allow-origin': 'https://shannon-probe.invalid',
+              'access-control-allow-credentials': 'true',
+            }),
+          },
           body: Buffer.alloc(0),
           redirects: 0,
         };
@@ -68,9 +75,10 @@ describe('AI-planned safe Blackbox agent', () => {
     const result = await runBlackboxSecurityAgent(sampleCrawl(), scope, agent, {
       minRequestIntervalMs: 1000,
     }, request);
-    assert.deepEqual(methods, ['GET', 'OPTIONS']);
+    assert.deepEqual(methods, ['GET', 'OPTIONS', 'OPTIONS']);
     assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'reflected-inert-markup'));
     assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'potentially-sensitive-http-methods-advertised'));
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'cors-reflects-untrusted-origin'));
     assert.deepEqual(result.pages[0]?.allowedMethods, ['GET', 'OPTIONS', 'TRACE']);
   });
 
