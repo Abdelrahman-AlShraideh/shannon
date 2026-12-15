@@ -55,5 +55,14 @@ jobs:
           printf '%s\n' "$help" | grep -F -- '--blackbox'
           printf '%s\n' "$help" | grep -F -- '--confirm-authorized'
 
+      - name: Require authorization confirmation for Temporal Blackbox
+        shell: bash
+        run: |
+          if node apps/worker/dist/temporal/worker.js https://example.com /tmp --task-queue blackbox-safety-test --blackbox 2>blackbox-auth-error.txt; then
+            echo "Blackbox unexpectedly started without authorization confirmation"
+            exit 1
+          fi
+          grep -F -- '--blackbox requires --confirm-authorized' blackbox-auth-error.txt
+
       - name: Type-check worker
         run: pnpm --filter @shannon/worker run check
