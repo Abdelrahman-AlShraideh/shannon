@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - "apps/worker/src/blackbox/**"
+      - "apps/worker/src/services/validate-authentication*"
       - ".github/workflows/blackbox-safety.yml"
       - "apps/worker/package.json"
       - "pnpm-lock.yaml"
@@ -42,7 +43,7 @@ jobs:
         run: pnpm --filter @shannon/worker run build
 
       - name: Run blackbox unit tests
-        run: node --test apps/worker/dist/blackbox/*.test.js
+        run: node --test apps/worker/dist/blackbox/*.test.js apps/worker/dist/services/validate-authentication.test.js
 
       - name: Smoke-test blackbox CLI help
         run: node apps/worker/dist/blackbox/cli.js --help
