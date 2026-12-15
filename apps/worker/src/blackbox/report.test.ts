@@ -58,6 +58,37 @@ describe('Blackbox report generation', () => {
     assert.doesNotMatch(serialized, /secret-value|access_token/);
   });
 
+  it('includes redacted transaction and authorization outcomes in the main report', () => {
+    const report = createBlackboxReport(
+      crawl,
+      '2026-12-15T00:00:00.000Z',
+      undefined,
+      undefined,
+      undefined,
+      {
+        startedAt: '2026-12-15T00:00:00.000Z',
+        durationMs: 5,
+        status: 'needs-review',
+        scenarios: [],
+        authorizationChecks: [{
+          id: 'record-boundary',
+          url: 'https://example.com/api/records/one?access_token=private-query',
+          status: 'needs-review',
+          ownerStatusCode: 200,
+          otherStatusCode: 200,
+        }],
+      },
+    );
+    const serialized = JSON.stringify(report);
+    const markdown = renderMarkdownReport(report);
+
+    assert.ok(!serialized.includes('private-query'));
+    assert.ok(serialized.includes('%5BREDACTED%5D'));
+    assert.match(markdown, /Read-Only Transaction and Authorization Checks/);
+    assert.match(markdown, /Second test identity status: 200/);
+    assert.match(markdown, /not proof of unauthorized data access/);
+  });
+
   it('creates a deterministic report summary when timestamp is supplied', () => {
     const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z');
 
