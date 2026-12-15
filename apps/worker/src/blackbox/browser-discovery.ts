@@ -246,8 +246,8 @@ export async function discoverWithPlaywright(
   };
 
   try {
-    await run(['open', 'about:blank']);
     opened = true;
+    await run(['open', 'about:blank']);
     await run(['state-load', storageStateFile]);
 
     const origin = target.origin;
@@ -391,7 +391,7 @@ export async function discoverWithPlaywright(
   } finally {
     if (opened) {
       try {
-        await run(['close']);
+        await runCli([sessionArg, 'close'], Math.min(timeoutMs, 10_000), undefined, path.dirname(storageStateFile));
       } catch {
         // Browser cleanup is best-effort; no target-controlled error text is returned.
       }
