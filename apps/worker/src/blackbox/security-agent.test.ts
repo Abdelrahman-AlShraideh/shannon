@@ -143,6 +143,36 @@ describe('AI-planned safe Blackbox agent', () => {
     assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'potential-open-redirect'));
   });
 
+  it('runs the fixed differential input-error check only for supported query parameters', async () => {
+    const agent: BlackboxSecurityAgent = {
+      planChecks: async targets => {
+        assert.equal(targets[0]?.hasInputErrorParameters, true);
+        return [{ targetId: 'target-1', kind: 'input-error' }];
+      },
+    };
+    const requested: string[] = [];
+    const request: SafeRequest = async (url, _scope, options) => {
+      requested.push(url);
+      assert.equal(options?.method, 'GET');
+      assert.equal(options?.followRedirects, false);
+      return {
+        url,
+        statusCode: requested.length === 1 ? 200 : 500,
+        headers: { 'content-type': 'text/plain' },
+        body: Buffer.from(requested.length === 1 ? 'ok' : 'SQLSTATE[42S02] database error private_table'),
+        redirects: 0,
+      };
+    };
+
+    const result = await runBlackboxSecurityAgent(sampleCrawl(), scope, agent, {}, request);
+
+    assert.equal(requested.length, 2);
+    assert.equal(new URL(requested[0]!).searchParams.get('q'), 'shannon-probe');
+    assert.equal(new URL(requested[1]!).searchParams.get('q'), "'");
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'possible-input-triggered-database-error'));
+    assert.ok(!JSON.stringify(result).includes('private_table'));
+  });
+
   it('discards unrecognized targets and never issues a request for an invalid plan', async () => {
     const agent: BlackboxSecurityAgent = {
       planChecks: async () => [{ targetId: 'invented', kind: 'options' }],
