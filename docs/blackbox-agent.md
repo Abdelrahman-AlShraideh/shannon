@@ -84,7 +84,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-auth-results
 ```
 
-Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI validates the target against the scope file before opening credential files. Header files must be private regular files; symlinks and POSIX group/other permissions are rejected. Common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped for every crawl, even without authentication, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI validates the target against the scope file before opening credential files. Scope and header files must be regular files under real, non-symlink parent directories; file symlinks and POSIX group/other permissions are rejected. Common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped for every crawl, even without authentication, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
 
 ## Run Blackbox inside the Shannon Temporal workflow
 
@@ -99,7 +99,7 @@ pnpm temporal:worker https://staging.example.com /absolute/path/to/workspace \
 
 The CLI requires `--confirm-authorized` whenever `--blackbox` is selected. Programmatic Temporal starts must also set `blackboxAuthorized: true`; the workflow rejects Blackbox runs without that explicit attestation. The activity pins scope to the exact hostname and port from the supplied target URL, caps the crawl at 25 pages and depth 2, limits each request to 10 seconds and 1 MB, and enables bounded sitemap, same-origin JavaScript, and OpenAPI JSON discovery plus read-only OPTIONS method inventory. It uses cookies from Shannon's private Playwright `auth-state.json` when present; only the cookie portion is replayed over HTTPS. LocalStorage is not replayed. If no authentication is configured, the assessment runs without cookies.
 
-Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private file permissions on POSIX systems. The option is opt-in and requires `--confirm-authorized` to attest that the exact target is covered by written permission; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
+Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private directory/file permissions on POSIX systems; symlinked ancestors are rejected. The option is opt-in and requires `--confirm-authorized` to attest that the exact target is covered by written permission; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
 
 ## Reuse Playwright authentication cookies
 
