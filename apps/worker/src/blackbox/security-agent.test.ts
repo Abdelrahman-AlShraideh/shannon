@@ -106,6 +106,39 @@ describe('AI-planned safe Blackbox agent', () => {
     assert.match(plannerInput, /REDACTED/u);
   });
 
+  it('checks discovered redirect parameters without following the external destination', async () => {
+    const input: CrawlResult = {
+      ...sampleCrawl(),
+      pages: [{
+        ...sampleCrawl().pages[0]!,
+        url: 'https://example.com/search?next=old',
+        references: [{ url: 'https://example.com/search?next=old', kind: 'navigation', parameters: ['next'] }],
+      }],
+      discoveredUrls: ['https://example.com/search?next=old'],
+    };
+    const agent: BlackboxSecurityAgent = {
+      planChecks: async () => [{ targetId: 'target-1', kind: 'open-redirect' }],
+    };
+    let followed = false;
+    const request: SafeRequest = async (url, _scope, options) => {
+      const destination = new URL(url).searchParams.get('next') ?? '';
+      assert.equal(options?.method, 'GET');
+      assert.equal(options?.followRedirects, false);
+      assert.equal(options?.maxRedirects, 0);
+      return {
+        url,
+        statusCode: 302,
+        headers: { location: destination },
+        body: Buffer.alloc(0),
+        redirects: 0,
+      };
+    };
+
+    const result = await runBlackboxSecurityAgent(input, scope, agent, {}, request);
+    assert.equal(followed, false);
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'potential-open-redirect'));
+  });
+
   it('discards unrecognized targets and never issues a request for an invalid plan', async () => {
     const agent: BlackboxSecurityAgent = {
       planChecks: async () => [{ targetId: 'invented', kind: 'options' }],
