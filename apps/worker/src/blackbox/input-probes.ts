@@ -11,6 +11,7 @@ import type { SafeRequest } from './crawler.js';
 
 export interface InputProbeOptions {
   readonly maxProbes?: number;
+  readonly candidateUrls?: readonly string[];
   readonly timeoutMs?: number;
   readonly minRequestIntervalMs?: number;
   readonly maxResponseBytes?: number;
@@ -49,12 +50,17 @@ export async function probeReflectedMarkup(
     throw new Error('Input probe limits are invalid.');
   }
 
+  if (options.candidateUrls !== undefined && (!Array.isArray(options.candidateUrls) || options.candidateUrls.length > MAX_PROBES || options.candidateUrls.some(url => typeof url !== 'string' || url.length > 4096))) {
+    throw new Error('Input probe candidate URL list is invalid.');
+  }
+  const selectedUrls = options.candidateUrls === undefined ? undefined : new Set(options.candidateUrls);
   const candidates = new Map<string, ProbeCandidate>();
   const discoveredUrls = [
     ...crawl.pages.map(page => page.url),
     ...crawl.pages.flatMap(page => page.references.map(reference => reference.url)),
   ];
   for (const rawUrl of discoveredUrls) {
+    if (selectedUrls !== undefined && !selectedUrls.has(rawUrl)) continue;
     let url: URL;
     try { url = new URL(rawUrl); } catch { continue; }
     if (isPotentiallyStateChangingUrl(url)) continue;
