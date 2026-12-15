@@ -217,12 +217,12 @@ The store is local JSON, written with restrictive file permissions and an atomic
 
 ## Known limitations before production use
 
-- These modules are available through the experimental standalone `pnpm blackbox` CLI, but are not yet wired into Shannon's existing Temporal pentest workflow.
+- The Blackbox assessment is available through the experimental standalone `pnpm blackbox` CLI and as an opt-in activity in Shannon's Temporal workflow. It is not enabled for ordinary runs.
 - DNS work is bounded by the client deadline at the orchestration layer, but Node's promise-based `dns.lookup` operation itself is not cancellable through this resolver interface. A timed-out lookup cannot trigger a later HTTP request, but the underlying OS lookup may finish in the background.
 - HTML extraction is deliberately conservative and is not a full browser DOM parser. Statically recognizable routes in inline scripts and optionally fetched same-origin JavaScript assets are inventoried, but runtime-generated routes and client-side navigation are not discovered.
-- The crawler is sequential and supports optional protected static auth headers plus path/domain/expiry-aware cookie replay from a private Playwright storage-state file. It does not yet perform browser-driven login, restore localStorage, submit forms, mutate parameters, run active vulnerability checks, or verify exploits.
+- The crawler is sequential and supports optional protected static auth headers plus path/domain/expiry-aware cookie replay from a private Playwright storage-state file. Shannon's Temporal workflow can run its existing browser-driven authentication before the passive activity and reuse the saved cookie portion. The Blackbox crawler itself does not drive a browser, restore localStorage, submit forms, mutate parameters, run active vulnerability checks, or verify exploits.
 - The current AI triage only prioritizes hypotheses from metadata; it does not autonomously validate or exploit them.
-- ARTEX integration and full integration with Shannon's existing AI/Temporal workflow are not implemented yet.
+- The ARTEX handoff is implemented and covered by mocked integration tests, but a live ARTEX service end-to-end run has not been performed in this repository validation. The Temporal integration runs the passive Blackbox activity; it is not yet a unified autonomous browser-driven vulnerability-verification phase.
 - Passive header and cookie checks are limited to the headers visible on the response supplied to the analyzer. Secret-pattern checks are heuristic, only scan supported text content types, and intentionally omit matched values.  cookie-name heuristics may miss custom session-cookie names, and these checks do not assess application context or prove impact.
 - Report generation includes deterministic observations and optional AI-generated hypotheses. It does not create exploit-confirmed vulnerability findings.
 - A successful build or unit test run does not establish authorization to scan a target. Operators must have explicit written permission and configure the exact authorized hosts and paths.
