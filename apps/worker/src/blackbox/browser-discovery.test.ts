@@ -42,6 +42,7 @@ describe('Scoped Playwright browser discovery', () => {
     assert.match(script, /\['GET', 'HEAD', 'OPTIONS'\]/u);
     assert.match(script, /isPotentiallyStateChangingUrl\(requestUrl\)/u);
     assert.match(script, /pageLimit = 12/u);
+    assert.match(script, /requestCount > requestLimit/u);
     assert.match(script, /depthLimit = 3/u);
     assert.match(script, /logout\|logoff\|signout/u);
   });
