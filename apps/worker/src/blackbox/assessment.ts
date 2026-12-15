@@ -48,6 +48,7 @@ export async function runBlackboxAssessment(
     ...(options.maxResponseBytes !== undefined && {
       maxResponseBytes: options.maxResponseBytes,
     }),
+    ...(options.signal !== undefined && { signal: options.signal }),
     ...(options.probeOptions !== undefined && { probeOptions: options.probeOptions }),
     ...(options.discoverSitemaps !== undefined && { discoverSitemaps: options.discoverSitemaps }),
     ...(options.discoverScripts !== undefined && { discoverScripts: options.discoverScripts }),
