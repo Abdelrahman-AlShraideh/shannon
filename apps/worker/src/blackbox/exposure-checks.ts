@@ -38,6 +38,13 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
     recommendation: 'Disable verbose error pages in production and log detailed exceptions server-side only.',
   },
   {
+    id: 'possible-database-error-disclosure',
+    title: 'Possible database error details in response content',
+    severity: 'low',
+    pattern: /(?:SQLSTATE\\s*\\[[0-9A-Z]+\\]|(?:mysql|mysqli|pdoexception|postgresql|sqlite|ora-\\d{4,5}|sql server)\\s+(?:error|exception)|(?:syntax error|unterminated quoted string).{0,120}(?:sql|query|database)|(?:sql|query|database).{0,120}(?:syntax error|unterminated quoted string))/giu,
+    recommendation: 'Return generic client errors and keep database diagnostics in server-side logs; verify the response is not a static example before treating it as a disclosure.',
+  },
+  {
     id: 'possible-directory-listing',
     title: 'Possible directory listing in response content',
     severity: 'low',
