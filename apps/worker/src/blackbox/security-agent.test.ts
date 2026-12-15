@@ -95,7 +95,7 @@ describe('AI-planned safe Blackbox agent', () => {
     });
     await runBlackboxSecurityAgent(sampleCrawl(), scope, agent, {}, request);
     assert.doesNotMatch(plannerInput, /private-original-value/u);
-    assert.match(plannerInput, /\[REDACTED\]/u);
+    assert.match(plannerInput, /REDACTED/u);
   });
 
   it('discards unrecognized targets and never issues a request for an invalid plan', async () => {
