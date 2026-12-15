@@ -27,6 +27,7 @@ export interface BlackboxReport {
   readonly pages: CrawlResult['pages'];
   readonly failures: readonly { readonly url: string; readonly code: string }[];
   readonly parameterInventory: readonly ParameterInventoryEntry[];
+  readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
   readonly sitemapUrls: readonly string[];
   readonly robotsDisallowedPaths: readonly string[];
   readonly aiTriage?: AiTriageResult;
@@ -165,6 +166,7 @@ export function createBlackboxReport(
   generatedAt = new Date().toISOString(),
   aiTriage?: AiTriageResult,
   aiTriageError?: string,
+  localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] },
 ): BlackboxReport {
   const pages = crawl.pages.map(page => {
     const safePage = { ...page };
@@ -227,6 +229,13 @@ export function createBlackboxReport(
     pages,
     failures,
     parameterInventory: analyzeParameterInventory(crawl),
+    ...(localStorageInventory !== undefined && {
+      localStorageInventory: {
+        origin: redactUrl(localStorageInventory.origin),
+        keyCount: localStorageInventory.keys.length,
+        keys: localStorageInventory.keys.map(sanitizeParameterName).filter(key => key.length > 0),
+      },
+    }),
     sitemapUrls: crawl.sitemapUrls.map(redactUrl),
     robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
@@ -270,6 +279,19 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         '',
       );
     }
+  }
+
+  if (report.localStorageInventory !== undefined) {
+    lines.push(
+      '## Same-Origin Browser Storage Inventory',
+      '',
+      `- Origin: ${markdownCell(report.localStorageInventory.origin)}`,
+      `- Non-secret key names: ${report.localStorageInventory.keyCount}`,
+      `- Keys: ${report.localStorageInventory.keys.map(markdownCell).join(', ') || 'None'}`,
+      '',
+      '> Storage values are intentionally excluded from this report and are never replayed by the HTTP crawler.',
+      '',
+    );
   }
 
   lines.push('## AI Triage Hypotheses', '');
