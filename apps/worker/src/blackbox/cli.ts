@@ -25,6 +25,7 @@ interface CliOptions {
   readonly aiTriage: boolean;
   readonly discoverSitemaps: boolean;
   readonly discoverScripts: boolean;
+  readonly discoverOpenApi: boolean;
   readonly headersFile?: string;
   readonly storageStateFile?: string;
   readonly artexSubmit: boolean;
@@ -128,6 +129,7 @@ Options:
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
   --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
   --discover-scripts           Fetch up to 10 same-origin JS assets (256 KB each) for static API discovery
+  --discover-openapi           Read up to 5 same-origin OpenAPI JSON documents (512 KB each) for endpoint inventory
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
   --artex-submit               Submit results to ARTEX for active coverage-mode testing
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
@@ -171,13 +173,14 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let aiTriage = false;
   let discoverSitemaps = false;
   let discoverScripts = false;
+  let discoverOpenApi = false;
   let artexSubmit = false;
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--artex-timeout-seconds', '--findings-store',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--artex-submit', '--artex-confirm-domain-egress']);
+  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -196,6 +199,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       } else if (flag === '--discover-scripts') {
         if (discoverScripts) throw new Error('Option --discover-scripts was supplied more than once');
         discoverScripts = true;
+      } else if (flag === '--discover-openapi') {
+        if (discoverOpenApi) throw new Error('Option --discover-openapi was supplied more than once');
+        discoverOpenApi = true;
       } else if (flag === '--artex-submit') {
         if (artexSubmit) throw new Error('Option --artex-submit was supplied more than once');
         artexSubmit = true;
@@ -257,6 +263,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     aiTriage,
     discoverSitemaps,
     discoverScripts,
+    discoverOpenApi,
     ...(values.get('--headers-file') !== undefined && {
       headersFile: path.resolve(values.get('--headers-file')!),
     }),
@@ -365,6 +372,7 @@ async function main(): Promise<void> {
     probeOptions: options.probeOptions,
     discoverSitemaps: options.discoverSitemaps,
     discoverScripts: options.discoverScripts,
+    discoverOpenApi: options.discoverOpenApi,
     ...(authHeaders !== undefined && { headers: authHeaders }),
     ...(cookies !== undefined && { cookies }),
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
