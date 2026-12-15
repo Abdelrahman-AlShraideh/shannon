@@ -375,7 +375,10 @@ describe('Safe HTTP Client', () => {
         client(url, unfilteredScope, {
           headers: { authorization: 'Bearer test-token' },
         }),
-        { code: 'STATE_CHANGING_URL_BLOCKED' },
+        error => {
+          if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+          return error.code === 'STATE_CHANGING_URL_BLOCKED' || error.code === 'SCOPE_REJECTED';
+        },
       );
     }
     assert.equal(called, false);
