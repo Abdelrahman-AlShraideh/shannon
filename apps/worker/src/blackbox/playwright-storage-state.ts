@@ -157,7 +157,7 @@ export function createPlaywrightStorageStateForOrigin(
   const parsedCookies = parsePlaywrightStorageState(value);
   const rawCookies = isRecord(value) && Array.isArray(value.cookies) ? value.cookies : [];
   const cookies: PlaywrightStateCookie[] = parsedCookies.flatMap(cookie => {
-    const domain = cookie.domain.replace(/^\\./u, '').toLowerCase();
+    const domain = cookie.domain.replace(/^\./u, '').toLowerCase();
     const host = target.hostname.toLowerCase();
     const domainMatches = host === domain || host.endsWith(`.${domain}`);
     const secureMatches = !cookie.secure || target.protocol === 'https:';
