@@ -71,6 +71,28 @@ describe('OpenAI-compatible AI triage', () => {
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
 
+  it('sanitizes untrusted response content types before AI submission', async () => {
+    let requestBody = '';
+    const untrustedCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        contentType: 'text/html\\r\\nX-Secret: private-secret',
+      }],
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async (_input, init) => {
+      requestBody = String(init?.body ?? '');
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await provider.analyze(untrustedCrawl);
+    assert.ok(requestBody.includes('[REDACTED]'));
+    assert.ok(!requestBody.includes('private-secret'));
+  });
+
   it('fails closed for malformed URLs in AI evidence', async () => {
     let requestBody = '';
     const malformedCrawl: CrawlResult = {
