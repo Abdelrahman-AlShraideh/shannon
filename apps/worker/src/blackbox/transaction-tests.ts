@@ -70,7 +70,9 @@ function validateSuite(suite: SafeTransactionSuite): void {
   if (!Array.isArray(suite.scenarios) || suite.scenarios.length === 0 || suite.scenarios.length > MAX_SCENARIOS) {
     throw new Error('Transaction suite must contain 1 to 20 scenarios.');
   }
-  const contextNames = new Set(Object.keys(suite.contexts ?? {}));
+  const contextEntries = Object.entries(suite.contexts ?? {});
+  if (contextEntries.length > 20) throw new Error('Transaction suite exceeds 20 authentication contexts.');
+  const contextNames = new Set(contextEntries.map(([name]) => name));
   let stepCount = 0;
   const scenarioIds = new Set<string>();
   for (const scenario of suite.scenarios) {
@@ -96,7 +98,7 @@ function validateSuite(suite: SafeTransactionSuite): void {
     }
   }
 
-  for (const [name, context] of Object.entries(suite.contexts ?? {})) {
+  for (const [name, context] of contextEntries) {
     if (!validIdentifier(name) || typeof context.origin !== 'string') {
       throw new Error('Transaction suite contains an invalid authentication context.');
     }
@@ -105,6 +107,9 @@ function validateSuite(suite: SafeTransactionSuite): void {
     if ((origin.protocol !== 'https:' && origin.protocol !== 'http:') ||
         origin.origin !== context.origin || origin.username !== '' || origin.password !== '') {
       throw new Error('Transaction authentication context origin must be an exact HTTP(S) origin.');
+    }
+    if (Object.keys(context.headers ?? {}).length > 6 || (context.cookies?.length ?? 0) > 1000) {
+      throw new Error('Transaction authentication context exceeds credential limits.');
     }
     const hasCredentials = Object.keys(context.headers ?? {}).length > 0 || (context.cookies?.length ?? 0) > 0;
     if (hasCredentials && origin.protocol !== 'https:') {
