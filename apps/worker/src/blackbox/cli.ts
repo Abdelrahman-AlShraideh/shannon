@@ -20,6 +20,7 @@ interface CliOptions {
   readonly maxPages: number;
   readonly maxDepth: number;
   readonly timeoutMs: number;
+  readonly maxDurationMs: number;
   readonly maxResponseBytes: number;
   readonly probeOptions: boolean;
   readonly aiTriage: boolean;
@@ -148,10 +149,11 @@ Required:
   --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
-  --out <path>                 New output directory (must not already exist; default: ./blackbox-results)
+  --out <path>                 Private report directory (default: ./blackbox-results)
   --max-pages <number>         Maximum pages to fetch (default: 25, max: 100)
   --max-depth <number>         Maximum link depth (default: 2, max: 5)
-  --timeout-ms <number>        Total deadline per request including redirects (default: 10000)
+  --timeout-ms <number>        Maximum deadline per request including redirects (default: 10000)
+  --max-duration-ms <number>   Total crawl deadline across all requests (default: 120000, max: 900000)
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
   --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
@@ -205,7 +207,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--artex-timeout-seconds', '--findings-store',
+    '--timeout-ms', '--max-duration-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--artex-timeout-seconds', '--findings-store',
   ]);
   const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
@@ -281,6 +283,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     maxPages: parsePositiveInteger(values.get('--max-pages'), 25, '--max-pages'),
     maxDepth: parseNonNegativeInteger(values.get('--max-depth'), 2, '--max-depth'),
     timeoutMs: parsePositiveInteger(values.get('--timeout-ms'), 10_000, '--timeout-ms'),
+    maxDurationMs: parsePositiveInteger(values.get('--max-duration-ms'), 120_000, '--max-duration-ms'),
     maxResponseBytes: parsePositiveInteger(
       values.get('--max-response-bytes'),
       1_000_000,
@@ -406,6 +409,7 @@ async function main(): Promise<void> {
     maxPages: options.maxPages,
     maxDepth: options.maxDepth,
     timeoutMs: options.timeoutMs,
+    maxDurationMs: options.maxDurationMs,
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
     discoverSitemaps: options.discoverSitemaps,
