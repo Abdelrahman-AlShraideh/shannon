@@ -74,6 +74,13 @@ const SENSITIVE_PATH_MARKERS = new Set([
   'refresh-token', 'session-token',
 ]);
 
+function sanitizeContentType(rawContentType: string): string {
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return /^[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+\/[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : '[REDACTED]';
+}
+
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -150,20 +157,23 @@ export function createBlackboxReport(
   aiTriage?: AiTriageResult,
   aiTriageError?: string,
 ): BlackboxReport {
-  const pages = crawl.pages.map(page => ({
-    ...page,
-    url: redactUrl(page.url),
-    links: page.links.map(redactUrl),
-    references: page.references.map(reference => ({
-      ...reference,
-      url: redactUrl(reference.url),
-      ...(reference.parameters !== undefined && {
-        parameters: reference.parameters.map(parameter =>
-          sanitizeParameterName(parameter),
-        ),
-      }),
-    })),
-  }));
+  const pages = crawl.pages.map(page => {
+    const safePage = { ...page };
+    delete safePage.title;
+    return {
+      ...safePage,
+      contentType: sanitizeContentType(page.contentType),
+      url: redactUrl(page.url),
+      links: page.links.map(redactUrl),
+      references: page.references.map(reference => ({
+        ...reference,
+        url: redactUrl(reference.url),
+        ...(reference.parameters !== undefined && {
+          parameters: reference.parameters.map(sanitizeParameterName),
+        }),
+      })),
+    };
+  });
   const failures = crawl.failures.map(failure => ({
     ...failure,
     url: redactUrl(failure.url),
