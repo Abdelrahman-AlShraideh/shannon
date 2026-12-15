@@ -443,7 +443,7 @@ async function main(): Promise<void> {
   const transactionResults = transactionSuite === undefined
     ? undefined
     : await runSafeTransactionSuite(transactionSuite, scope, {
-        timeoutMs: options.timeoutMs,
+        timeoutMs: Math.min(options.timeoutMs, 120_000),
         maxDurationMs: Math.min(options.maxDurationMs, 120_000),
         maxResponseBytes: Math.min(options.maxResponseBytes, 256_000),
       });
