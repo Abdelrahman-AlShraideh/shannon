@@ -230,6 +230,7 @@ export async function runBlackboxSecurityAgent(
 
   const seen = new Set<string>();
   const plan = rawPlan.filter(check => {
+    if (!isRecord(check) || typeof check.targetId !== 'string' || typeof check.kind !== 'string') return false;
     const candidate = candidates.get(check.targetId);
     if (!candidate || !['options', 'cors', 'reflected-markup', 'open-redirect'].includes(check.kind) ||
         (check.kind === 'reflected-markup' && !candidate.hasSafeQueryParameters) ||
