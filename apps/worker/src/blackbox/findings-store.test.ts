@@ -82,12 +82,17 @@ describe('Finding store', () => {
         findings: [{
           ...report.findings[0]!,
           url: 'https://example.com/reset/finding-secret?api_key=finding-secret&view=profile',
+          evidence: 'Observed at https://example.com/search?q=private-data&csrf=csrf-secret; csrf=inline-secret',
         }],
       };
       const result = await syncFindingStore(storePath, sensitiveReport);
       const serialized = JSON.stringify(result.store);
       assert.ok(!serialized.includes('target-secret'));
       assert.ok(!serialized.includes('finding-secret'));
+      assert.ok(!serialized.includes('profile'));
+      assert.ok(!serialized.includes('private-data'));
+      assert.ok(!serialized.includes('csrf-secret'));
+      assert.ok(!serialized.includes('inline-secret'));
       assert.ok(!serialized.includes('/reset/target-secret'));
       assert.ok(!serialized.includes('/reset/finding-secret'));
       assert.ok(serialized.includes('[REDACTED]'));
