@@ -71,6 +71,32 @@ describe('OpenAI-compatible AI triage', () => {
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
 
+  it('removes URL credentials fragments and secret-shaped paths from AI evidence', async () => {
+    let requestBody = '';
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'https://user:private-password@example.com/api/abcdefghijklmnopqrstuvwxyz123456?token=private-query#access_token=private-fragment',
+      pages: [{
+        ...crawl.pages[0]!,
+        url: 'https://user:private-password@example.com/api/abcdefghijklmnopqrstuvwxyz123456?token=private-query#access_token=private-fragment',
+      }],
+    };
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async (_input, init) => {
+      requestBody = String(init?.body ?? '');
+      return completion(JSON.stringify({ hypotheses: [] }));
+    });
+
+    await provider.analyze(sensitiveCrawl);
+    assert.ok(!requestBody.includes('private-password'));
+    assert.ok(!requestBody.includes('private-query'));
+    assert.ok(!requestBody.includes('private-fragment'));
+    assert.ok(!requestBody.includes('abcdefghijklmnopqrstuvwxyz123456'));
+    assert.ok(!requestBody.includes('https://user:'));
+  });
+
   it('sanitizes untrusted response content types before AI submission', async () => {
     let requestBody = '';
     const untrustedCrawl: CrawlResult = {
