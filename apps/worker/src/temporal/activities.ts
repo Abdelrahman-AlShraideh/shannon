@@ -1140,6 +1140,24 @@ export interface BlackboxAssessmentActivityResult {
   readonly parameterNames: number;
 }
 
+async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await fs.lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = await fs.lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function runBlackboxAssessmentActivity(
   input: ActivityInput,
 ): Promise<BlackboxAssessmentActivityResult> {
@@ -1208,10 +1226,13 @@ export async function runBlackboxAssessmentActivity(
       deliverablesDir(input.repoPath, input.deliverablesSubdir),
       'blackbox',
     );
+    const outputParent = path.dirname(outputDirectory);
+    if (!await hasRealDirectoryPath(outputParent)) {
+      throw new Error('Blackbox output parent path must contain only real directories.');
+    }
     await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
-    const directoryInfo = await fs.lstat(outputDirectory);
-    if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) {
-      throw new Error('Blackbox output path must be a regular directory.');
+    if (!await hasRealDirectoryPath(outputDirectory)) {
+      throw new Error('Blackbox output path must contain only real directories.');
     }
     if (process.platform !== 'win32') await fs.chmod(outputDirectory, 0o700);
 
