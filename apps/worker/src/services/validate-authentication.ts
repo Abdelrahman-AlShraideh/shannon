@@ -165,7 +165,7 @@ export async function validateAuthentication(
   const startTime = Date.now();
 
   const submitTool = createAuthSubmitTool();
-  const result = await runPiPrompt(
+  const result = await runWithRestrictedSavedAuthState(stateFile, () => runPiPrompt(
     prompt,
     repoPath,
     '',
@@ -178,11 +178,7 @@ export async function validateAuthentication(
     cancellationSignal,
     submitTool,
     attemptNumber,
-  ).finally(async () => {
-    // Browser automation may have written a session file even when login validation fails
-    // or the agent executor throws. Restrict it before propagating either outcome.
-    await restrictSavedAuthStatePermissions(stateFile);
-  });
+  ));
 
   let classification = classifyResult(result, authentication);
 
@@ -267,6 +263,17 @@ export async function restrictSavedAuthStatePermissions(stateFile: string): Prom
     return false;
   } finally {
     await handle?.close().catch(() => undefined);
+  }
+}
+
+export async function runWithRestrictedSavedAuthState<T>(
+  stateFile: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await operation();
+  } finally {
+    await restrictSavedAuthStatePermissions(stateFile);
   }
 }
 
