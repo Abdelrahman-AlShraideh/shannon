@@ -3,8 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { BlackboxReport } from './report.js';
-import { sanitizeParameterName } from './parameter-analysis.js';
+import { redactUrl, type BlackboxReport } from './report.js';
 
 export type FindingDisposition = 'observed' | 'needs-review' | 'confirmed' | 'false-positive' | 'accepted-risk';
 
@@ -106,30 +105,11 @@ function validateStore(value: unknown): FindingStore {
 }
 
 function sanitizeHttpUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
-      throw new Error('Unsupported URL.');
-    }
-    const queryEntries = [...parsed.searchParams.entries()];
-    if (queryEntries.length > 0) {
-      parsed.search = '';
-      for (const [key] of queryEntries) {
-        parsed.searchParams.append(sanitizeParameterName(key), '[REDACTED]');
-      }
-    }
-    const segments = parsed.pathname.split('/');
-    for (let index = 1; index < segments.length; index++) {
-      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
-        segments[index] = '[REDACTED]';
-      }
-    }
-    parsed.pathname = segments.join('/');
-    parsed.hash = '';
-    return parsed.toString();
-  } catch {
+  const sanitized = redactUrl(rawUrl);
+  if (sanitized === '[REDACTED_URL]') {
     throw new FindingStoreError('A finding contains an invalid or unsafe URL.');
   }
+  return sanitized;
 }
 
 function sanitizeStoredText(value: string): string {
