@@ -78,7 +78,7 @@ describe('Blackbox assessment CLI input safety', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
-  it('rejects scope and credential files beneath symlinked parent directories', async () => {
+  it('rejects scope files beneath symlinked parent directories', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-input-parent-link-'));
     const realDirectory = path.join(directory, 'real');
     const nestedDirectory = path.join(realDirectory, 'nested');
