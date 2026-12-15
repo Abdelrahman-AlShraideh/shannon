@@ -218,6 +218,58 @@ describe('Scope-aware crawler', () => {
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
     assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
+  it('inventories same-origin OpenAPI paths without requesting discovered operations', async () => {
+    const requested: Array<{ url: string; method: string }> = [];
+    const spec = {
+      openapi: '3.1.0',
+      paths: {
+        '/api/users/{user_id}': {
+          parameters: [{ name: 'user_id', in: 'path' }],
+          get: { parameters: [{ name: 'search', in: 'query' }] },
+          post: { parameters: [{ name: 'password', in: 'query' }] },
+        },
+        'https://outside.example/steal': {
+          get: {},
+        },
+      },
+    };
+    const request: SafeRequest = async (url, _scope, options) => {
+      requested.push({ url, method: options?.method ?? 'GET' });
+      if (url.endsWith('/')) return htmlResponse(url, '<html><body>API</body></html>');
+      if (url.endsWith('/openapi.json')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify(spec)),
+          redirects: 0,
+        };
+      }
+      return { url, statusCode: 404, headers: {}, body: Buffer.alloc(0), redirects: 0 };
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 1,
+      discoverOpenApi: true,
+    }, request);
+    const references = result.pages[0]?.references ?? [];
+
+    assert.ok(references.some(reference =>
+      reference.url === 'https://example.com/api/users/%7Buser_id%7D' &&
+      reference.method === 'GET' &&
+      reference.parameters?.includes('search') &&
+      reference.parameters.includes('user_id'),
+    ));
+    assert.ok(references.some(reference =>
+      reference.url === 'https://example.com/api/users/%7Buser_id%7D' &&
+      reference.method === 'POST',
+    ));
+    assert.ok(!references.some(reference => reference.url.includes('outside.example')));
+    assert.equal(requested.length, 6);
+    assert.ok(requested.every(item => item.method === 'GET'));
+    assert.ok(!requested.some(item => item.url.includes('/api/users')));
+  });
+
   it('sends OPTIONS only when requested and records advertised methods', async () => {
     const methods: string[] = [];
     const request: SafeRequest = async (url, _scope, options) => {
