@@ -47,6 +47,46 @@ describe('Scoped Playwright browser discovery', () => {
     assert.match(script, /logout\|logoff\|signout/u);
   });
 
+  it('enforces allowed and excluded paths before browser requests and on returned data', async () => {
+    let script = '';
+    const result = await discoverWithPlaywright(
+      'https://example.com/allowed/start',
+      '/private/state.json',
+      {
+        scope: {
+          allowedHosts: ['example.com'],
+          allowedPorts: [443],
+          allowedPaths: ['/allowed'],
+          excludedPaths: ['/allowed/private'],
+        },
+      },
+      async args => {
+        if (args.includes('run-code')) {
+          script = args.at(-1) ?? '';
+          return JSON.stringify({
+            pages: [
+              { url: 'https://example.com/allowed/start', statusCode: 200, depth: 0, links: [], references: [] },
+              { url: 'https://example.com/outside', statusCode: 200, depth: 1, links: [], references: [] },
+              { url: 'https://example.com/allowed/private/profile', statusCode: 200, depth: 1, links: [], references: [] },
+            ],
+            failures: [],
+            discoveredUrls: [
+              'https://example.com/allowed/start',
+              'https://example.com/outside',
+              'https://example.com/allowed/private/profile',
+            ],
+          });
+        }
+        return '';
+      },
+    );
+
+    assert.deepEqual(result.pages.map(page => page.url), ['https://example.com/allowed/start']);
+    assert.deepEqual(result.discoveredUrls, ['https://example.com/allowed/start']);
+    assert.match(script, /browserScopeAllowsPath\(requestUrl\.pathname/u);
+    assert.match(script, /\["\\/allowed"\]/u);
+  });
+
   it('fails closed for invalid targets and out-of-range limits', async () => {
     await assert.rejects(discoverWithPlaywright('file:///etc/passwd', '/state.json'), /credential-free HTTP\(S\)/);
     await assert.rejects(discoverWithPlaywright('https://example.com', '/state.json', { maxPages: 101 }), /invalid bounded limit/);
