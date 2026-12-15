@@ -136,11 +136,11 @@ function markdownInline(value: string): string {
 }
 function markdownCell(value: string): string {
   return value
-    .replace(/[\\r\\n]+/gu, ' ')
+    .replace(/[\r\n]+/gu, ' ')
     .replace(/\\/gu, '\\\\')
     .replace(/\|/gu, '\\|')
     .replace(/[<>]/gu, '')
-    .replace(/([`*_~\\[\\]()#+!])/gu, '\\\\$1')
+    .replace(/([*_~\x60\[\]()#+!])/gu, '\\$1')
     .slice(0, 2048);
 }
 
