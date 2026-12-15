@@ -123,6 +123,7 @@ function markdownInline(value: string): string {
     .replaceAll('`', '')
     .replaceAll('*', '')
     .replaceAll('_', '')
+    .replaceAll('~', '')
     .replaceAll('|', '')
     .replaceAll('#', '')
     .replaceAll('<', '')
@@ -130,14 +131,14 @@ function markdownInline(value: string): string {
     .replaceAll('[', '')
     .replaceAll(']', '')
     .replaceAll('(', '')
-    .replaceAll(')', '');
+    .replaceAll(')', '')
+    .slice(0, 2048);
 }
 function markdownCell(value: string): string {
-  return value
+  return markdownInline(value)
     .replace(/\\/gu, '\\\\')
     .replace(/\|/gu, '\\|')
-    .replace(/[<>]/gu, '')
-    .replace(/[\r\n]+/gu, ' ');
+    .slice(0, 2048);
 }
 
 export function createBlackboxReport(
