@@ -285,6 +285,26 @@ describe('Node HTTP Transport', () => {
 
 
 describe('Safe HTTP Client', () => {
+  it('propagates caller cancellation into an in-flight HTTP transport', async () => {
+    const controller = new AbortController();
+    let markStarted: (() => void) | undefined;
+    const started = new Promise<void>(resolve => {
+      markStarted = resolve;
+    });
+    const client = createSafeHttpClient((_target, _method, _timeout, _maxBytes, signal) =>
+      new Promise((_resolve, reject) => {
+        markStarted?.();
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }), resolver);
+
+    const pending = client('https://example.com/', scope, {
+      signal: controller.signal,
+    });
+    await started;
+    controller.abort(new Error('test cancellation'));
+    await assert.rejects(pending, /test cancellation/);
+  });
+
   it('forwards auth headers only to the original HTTPS origin', async () => {
     const observed: Array<{ url: string; headers: Readonly<Record<string, string>> | undefined }> = [];
     const transport: SafeHttpTransport = async (target, _method, _timeout, _maxBytes, _signal, headers) => {
