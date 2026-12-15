@@ -158,7 +158,7 @@ function validateSuite(suite: SafeTransactionSuite): void {
         (discovery.recordsPointer !== '' && !discovery.recordsPointer.startsWith('/')) ||
         typeof discovery.idField !== 'string' || !/^[a-z0-9_.-]{1,80}$/iu.test(discovery.idField) ||
         typeof discovery.itemUrlTemplate !== 'string' || discovery.itemUrlTemplate.length > 4096 ||
-        (discovery.itemUrlTemplate.match(/\\{id\\}/gu)?.length ?? 0) !== 1 ||
+        (discovery.itemUrlTemplate.match(/\{id\}/gu)?.length ?? 0) !== 1 ||
         (discovery.maxRecords !== undefined && (!Number.isInteger(discovery.maxRecords) || discovery.maxRecords < 1 || discovery.maxRecords > MAX_RECORDS_PER_DISCOVERY))) {
       throw new Error('Transaction suite contains an invalid automatic authorization discovery.');
     }
