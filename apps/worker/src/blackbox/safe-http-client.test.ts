@@ -346,6 +346,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('blocks state-changing starting URLs with and without authentication', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let called = false;
     const client = createSafeHttpClient(async () => {
       called = true;
@@ -371,7 +372,7 @@ describe('Safe HTTP Client', () => {
       `https://example.com/?action=${deeplyEncodedAction}`,
     ]) {
       await assert.rejects(
-        client(url, scope, {
+        client(url, unfilteredScope, {
           headers: { authorization: 'Bearer test-token' },
         }),
         { code: 'STATE_CHANGING_URL_BLOCKED' },
@@ -391,7 +392,7 @@ describe('Safe HTTP Client', () => {
     }, resolver);
 
     await assert.rejects(
-      client('https://example.com/', scope),
+      client('https://example.com/', unfilteredScope),
       { code: 'STATE_CHANGING_URL_BLOCKED' },
     );
     assert.equal(calls, 1);
