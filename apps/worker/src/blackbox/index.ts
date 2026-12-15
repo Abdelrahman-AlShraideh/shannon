@@ -100,6 +100,7 @@ export {
 
 export {
   loadPlaywrightCookies,
+  parsePlaywrightLocalStorageForReplay,
   parsePlaywrightStorageState,
 } from './playwright-storage-state.js';
 
