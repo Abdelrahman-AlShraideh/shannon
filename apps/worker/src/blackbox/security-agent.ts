@@ -49,7 +49,7 @@ type FetchLike = typeof fetch;
 const MAX_CHECKS = 10;
 const MAX_TARGETS = 100;
 const CORS_PROBE_ORIGIN = 'https://shannon-probe.invalid';
-const REDIRECT_PARAMETER_NAMES = new Set(['redirect', 'redirect_uri', 'redirect_url', 'return', 'return_url', 'returnto', 'next', 'continue', 'destination', 'callback']);
+const REDIRECT_PARAMETER_NAMES = new Set(['redirect', 'redirect_uri', 'redirecturi', 'redirect_url', 'redirecturl', 'redirectto', 'return', 'return_url', 'returnurl', 'return_to', 'returnto', 'next', 'continue', 'destination', 'callback']);
 const SENSITIVE_PARAMETER = /(?:password|passwd|secret|token|session|auth|cookie|csrf|xsrf|email|phone|mobile|ssn|pid|credential|signature|private|key|code)/iu;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
