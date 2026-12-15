@@ -20,6 +20,8 @@ export interface SafeHttpCookie {
 export interface SafeHttpOptions {
   method?: SafeHttpMethod;
   timeoutMs?: number;
+  /** Minimum gap between network requests made by this client instance. */
+  minRequestIntervalMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
   headers?: Readonly<Record<string, string>>;
@@ -379,6 +381,26 @@ export function createSafeHttpClient(
   transport: SafeHttpTransport = requestOnce,
   resolver?: SafeResolver,
 ) {
+  let nextRequestAt = 0;
+  let scheduling: Promise<void> = Promise.resolve();
+  const reserveRequestSlot = (intervalMs: number, signal: AbortSignal): Promise<void> => {
+    const scheduled = scheduling.then(async () => {
+      if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.');
+      const waitMs = Math.max(0, nextRequestAt - Date.now());
+      if (waitMs > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, waitMs);
+          const onAbort = () => { clearTimeout(timer); reject(signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.')); };
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+      if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.');
+      nextRequestAt = Date.now() + intervalMs;
+    });
+    scheduling = scheduled.then(() => undefined, () => undefined);
+    return scheduled;
+  };
+
   return async function safeRequest(
     rawUrl: string,
     scope: BlackboxScope,
@@ -388,6 +410,7 @@ export function createSafeHttpClient(
     const timeoutMs = options.timeoutMs ?? 10_000;
     const maxResponseBytes = options.maxResponseBytes ?? 1_000_000;
     const maxRedirects = options.maxRedirects ?? 3;
+    const minRequestIntervalMs = options.minRequestIntervalMs ?? 0;
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       throw new SafeHttpError(
@@ -400,7 +423,8 @@ export function createSafeHttpClient(
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS ||
       !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES ||
       !Number.isSafeInteger(maxRedirects) ||
-      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS
+      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS ||
+      !Number.isSafeInteger(minRequestIntervalMs) || minRequestIntervalMs < 0 || minRequestIntervalMs > 60_000
     ) {
       throw new SafeHttpError(
         'REQUEST_FAILED',
@@ -535,6 +559,7 @@ export function createSafeHttpClient(
           const cookieHeader = cookieHeaderForUrl(cookies, target.url);
           if (cookieHeader !== undefined) requestHeaders.cookie = cookieHeader;
         }
+        await Promise.race([reserveRequestSlot(minRequestIntervalMs, controller.signal), timeoutPromise, abortPromise]);
         const response = await Promise.race([
           transport(
             target,
