@@ -163,6 +163,30 @@ Run it with `--transactions-file ./transactions.json`. A suite may also include 
 }
 ```
 
+The suite can also discover record IDs from a collection endpoint that returns records belonging only to the owner test identity. Configure `authorizationDiscoveries` in the same private file:
+
+```json
+{
+  "contexts": {
+    "owner": { "origin": "https://staging.example.com", "headers": { "Authorization": "Bearer OWNER_TEST_TOKEN" } },
+    "second-user": { "origin": "https://staging.example.com", "headers": { "Authorization": "Bearer SECOND_TEST_TOKEN" } }
+  },
+  "scenarios": [],
+  "authorizationDiscoveries": [{
+    "id": "owned-records",
+    "collectionUrl": "https://staging.example.com/api/records",
+    "ownerContext": "owner",
+    "otherContext": "second-user",
+    "recordsPointer": "/items",
+    "idField": "id",
+    "itemUrlTemplate": "https://staging.example.com/api/records/{id}",
+    "maxRecords": 5
+  }]
+}
+```
+
+The tool reads the collection using the owner test identity, extracts IDs at the configured JSON Pointer, then issues read-only GETs for each selected item first as the owner and then as the second designated test identity. The endpoint and same-origin item template must both fit the explicit scope and avoid state-changing URL patterns. The default is five records per collection and the hard limit is 20. It keeps IDs and response data only in memory for the check; reports contain aggregate counts, redacted collection URL, status, and generic error code. A response accessible to the second identity is a manual-review lead, not a confirmed authorization vulnerability. Use only records created for this test and accounts explicitly allowed by the program.
+
 Use only records created for the test and accounts explicitly designated by the program. By default, the owner is expected to receive 2xx and the second identity 401/403/404; change status expectations only when the application's documented behavior requires it. If the second identity receives an unexpected status, or the owner request fails, the result is `needs-review`, not a confirmed IDOR. Response bodies are never retained. The file must be private (`chmod 600` on POSIX). A suite allows at most 20 scenarios and 100 steps. It supports only GET, HEAD, and OPTIONS; each step still passes the configured host/port/path scope, DNS pinning, redirect, timeout, and state-changing URL checks. Optional authentication contexts are bound to one exact HTTPS origin. Response bodies and credential values are never written to results; only redacted URLs, methods, status codes, generic error codes, and differential identity status comparisons are retained in `transactions.json` and the main JSON/Markdown report. A mismatch is labeled `needs-review`, never a confirmed vulnerability. These scenarios do not submit forms, mutate parameters, or prove exploit impact.
 
 The standalone CLI writes `report.json`, `report.md`, and `report.sarif` under `--out` (default `./blackbox-results`); the Temporal activity writes under its private workspace deliverables directory. When transaction checks run, `transactions.json` is also written and their sanitized outcomes are included in the main JSON and Markdown report. SARIF contains vulnerability observations only, not test status comparisons. Output directories/files use private permissions on POSIX systems; symlinked ancestors are rejected. The option is opt-in and requires `--confirm-authorized` to attest that the exact target is covered by written permission; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
