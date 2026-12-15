@@ -54,7 +54,7 @@ describe('Blackbox assessment orchestration', () => {
         depth: 1,
         contentType: 'text/html',
         links: ['https://example.com/app/settings'],
-        references: [{ url: 'https://example.com/api/me', kind: 'api-reference' }],
+        references: [{ url: 'https://example.com/api/me', kind: 'api-reference' as const }],
         headerFindings: [],
       }],
       failures: [],
