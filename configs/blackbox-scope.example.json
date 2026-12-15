@@ -7,6 +7,9 @@
   "allowedPorts": [
     443
   ],
+  "allowedPaths": [
+    "/api"
+  ],
   "excludedPorts": [],
   "excludedPaths": [
     "/logout",
