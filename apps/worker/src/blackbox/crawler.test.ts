@@ -431,7 +431,7 @@ describe('Scope-aware crawler', () => {
     assert.ok(!requested.includes('https://example.com/public'));
   });
 
-  it('blocks potentially state-changing URLs when auth headers are configured', async () => {
+  it('rejects potentially state-changing start URLs without credentials', async () => {
     let called = false;
     const request: SafeRequest = async url => {
       called = true;
@@ -439,15 +439,13 @@ describe('Scope-aware crawler', () => {
     };
 
     await assert.rejects(
-      crawlTarget('https://example.com/delete', { ...scope, excludedPaths: [] }, {
-        headers: { authorization: 'Bearer test-token' },
-      }, request),
+      crawlTarget('https://example.com/delete', { ...scope, excludedPaths: [] }, {}, request),
       /potentially state-changing/,
     );
     assert.equal(called, false);
   });
 
-  it('skips logout and delete links during authenticated crawling', async () => {
+  it('skips logout and delete links during unauthenticated crawling', async () => {
     const requested: string[] = [];
     const request: SafeRequest = async url => {
       requested.push(url);
@@ -459,7 +457,6 @@ describe('Scope-aware crawler', () => {
 
     await crawlTarget('https://example.com/', { ...scope, excludedPaths: [] }, {
       maxPages: 5,
-      headers: { cookie: 'session=test' },
     }, request);
 
     assert.ok(!requested.includes('https://example.com/logout'));
