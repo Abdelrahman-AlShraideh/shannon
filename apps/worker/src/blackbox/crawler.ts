@@ -336,7 +336,7 @@ function extractOpenApiReferences(
   if (!isJsonRecord(document) || !isJsonRecord(document.paths)) return [];
   const references = new Map<string, DiscoveredReference>();
   const supportedMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
-  const pathEntries = Object.entries(document.paths).slice(0, 250);
+  const pathEntries = Object.entries(document.paths).slice(0, 500);
 
   for (const [rawPath, rawPathItem] of pathEntries) {
     if (rawPath.length === 0 || rawPath.length > 2048 || !isJsonRecord(rawPathItem)) continue;
