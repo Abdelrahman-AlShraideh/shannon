@@ -363,6 +363,7 @@ describe('Safe HTTP Client', () => {
     }
     for (const url of [
       'https://example.com/logout',
+      'https://example.com/logout.php',
       'https://example.com/delete-account',
       'https://example.com/payment-history',
       'https://example.com/%256cogout',
