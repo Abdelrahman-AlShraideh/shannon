@@ -49,7 +49,11 @@ jobs:
         run: node apps/worker/dist/blackbox/cli.js --help
 
       - name: Smoke-test Temporal Blackbox option
-        run: pnpm temporal:worker --help | grep -F -- '--blackbox'
+        run: |
+          help="$(pnpm temporal:worker --help)"
+          printf '%s\n' "$help"
+          printf '%s\n' "$help" | grep -F -- '--blackbox'
+          printf '%s\n' "$help" | grep -F -- '--confirm-authorized'
 
       - name: Type-check worker
         run: pnpm --filter @shannon/worker run check
