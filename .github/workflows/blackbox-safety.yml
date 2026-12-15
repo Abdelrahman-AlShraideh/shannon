@@ -47,5 +47,8 @@ jobs:
       - name: Smoke-test blackbox CLI help
         run: node apps/worker/dist/blackbox/cli.js --help
 
+      - name: Smoke-test Temporal Blackbox option
+        run: pnpm temporal:worker --help | grep -F -- '--blackbox'
+
       - name: Type-check worker
         run: pnpm --filter @shannon/worker run check
