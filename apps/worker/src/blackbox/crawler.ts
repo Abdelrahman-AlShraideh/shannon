@@ -11,6 +11,7 @@ export interface CrawlOptions {
   readonly maxDepth?: number;
   readonly timeoutMs?: number;
   readonly maxDurationMs?: number;
+  readonly minRequestIntervalMs?: number;
   readonly maxResponseBytes?: number;
   readonly signal?: AbortSignal;
   readonly probeOptions?: boolean;
@@ -246,6 +247,7 @@ function validateOptions(options: CrawlOptions): Required<Omit<CrawlOptions, 'si
     maxDepth: options.maxDepth ?? 2,
     timeoutMs: options.timeoutMs ?? 10_000,
     maxDurationMs: options.maxDurationMs ?? 120_000,
+    minRequestIntervalMs: options.minRequestIntervalMs ?? 0,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
     signal: options.signal,
     probeOptions: options.probeOptions ?? false,
@@ -266,6 +268,7 @@ function validateOptions(options: CrawlOptions): Required<Omit<CrawlOptions, 'si
     !Number.isSafeInteger(normalized.timeoutMs) ||
     normalized.timeoutMs < 1 ||
     normalized.timeoutMs > 120_000 ||
+    !Number.isSafeInteger(normalized.minRequestIntervalMs) || normalized.minRequestIntervalMs < 0 || normalized.minRequestIntervalMs > 60_000 ||
     typeof normalized.probeOptions !== 'boolean' ||
     typeof normalized.discoverSitemaps !== 'boolean' ||
     typeof normalized.discoverScripts !== 'boolean' ||
@@ -369,6 +372,7 @@ export async function crawlTarget(
       ...requestOptions,
       ...(limits.signal !== undefined && { signal: limits.signal }),
       timeoutMs: Math.min(requestedTimeoutMs, remainingMs),
+      minRequestIntervalMs: Math.max(requestOptions?.minRequestIntervalMs ?? 0, limits.minRequestIntervalMs),
     });
   };
   const hasCredentials = Object.keys(limits.headers).length > 0 || limits.cookies.length > 0;
