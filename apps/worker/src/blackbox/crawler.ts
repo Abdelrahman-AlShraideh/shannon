@@ -14,6 +14,7 @@ export interface CrawlOptions {
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
   readonly discoverScripts?: boolean;
+  readonly discoverOpenApi?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
   readonly cookies?: readonly SafeHttpCookie[];
 }
@@ -259,6 +260,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
     discoverScripts: options.discoverScripts ?? false,
+    discoverOpenApi: options.discoverOpenApi ?? false,
     headers: options.headers ?? {},
     cookies: options.cookies ?? [],
   };
@@ -276,6 +278,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     typeof normalized.probeOptions !== 'boolean' ||
     typeof normalized.discoverSitemaps !== 'boolean' ||
     typeof normalized.discoverScripts !== 'boolean' ||
+    typeof normalized.discoverOpenApi !== 'boolean' ||
     normalized.headers === null || typeof normalized.headers !== 'object' || Array.isArray(normalized.headers) ||
     !Array.isArray(normalized.cookies) || normalized.cookies.length > 1000 ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
@@ -287,6 +290,59 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
 
   return normalized;
 }
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function extractOpenApiReferences(
+  document: unknown,
+  baseUrl: string,
+  scope: BlackboxScope,
+): DiscoveredReference[] {
+  if (!isJsonRecord(document) || !isJsonRecord(document.paths)) return [];
+  const references = new Map<string, DiscoveredReference>();
+  const supportedMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
+  const pathEntries = Object.entries(document.paths).slice(0, 250);
+
+  for (const [rawPath, rawPathItem] of pathEntries) {
+    if (rawPath.length === 0 || rawPath.length > 2048 || !isJsonRecord(rawPathItem)) continue;
+    let decision: ReturnType<typeof validateTargetUrl>;
+    try {
+      decision = validateTargetUrl(new URL(rawPath, baseUrl).toString(), scope);
+    } catch {
+      continue;
+    }
+    if (!decision.allowed || new URL(decision.normalizedUrl).origin !== new URL(baseUrl).origin) continue;
+
+    const sharedParameters = Array.isArray(rawPathItem.parameters) ? rawPathItem.parameters : [];
+    for (const [rawMethod, rawOperation] of Object.entries(rawPathItem)) {
+      const method = rawMethod.toLowerCase();
+      if (!supportedMethods.has(method) || !isJsonRecord(rawOperation)) continue;
+      const operationParameters = Array.isArray(rawOperation.parameters) ? rawOperation.parameters : [];
+      const parameters = [...sharedParameters, ...operationParameters]
+        .filter(isJsonRecord)
+        .filter(parameter =>
+          (parameter.in === 'query' || parameter.in === 'path') &&
+          typeof parameter.name === 'string' &&
+          parameter.name.length > 0 &&
+          parameter.name.length <= 128,
+        )
+        .map(parameter => parameter.name as string);
+      const uniqueParameters = [...new Set(parameters)].slice(0, 50);
+      const key = `${decision.normalizedUrl}:${method.toUpperCase()}`;
+      references.set(key, {
+        url: decision.normalizedUrl,
+        kind: 'api-reference',
+        method: method.toUpperCase(),
+        ...(uniqueParameters.length > 0 && { parameters: uniqueParameters }),
+      });
+      if (references.size >= 500) return [...references.values()];
+    }
+  }
+
+  return [...references.values()];
+}
+
 /**
  * Conservative, sequential HTML crawler. Every request is passed through the scoped
  * safe HTTP client; out-of-scope links are discarded before DNS resolution or transport.
@@ -584,6 +640,65 @@ export async function crawlTarget(
         queued.add(link);
         queue.push({ url: link, depth: item.depth + 1 });
       }
+    }
+  }
+
+  if (limits.discoverOpenApi && pages.length > 0) {
+    const candidates = [
+      '/.well-known/openapi.json',
+      '/openapi.json',
+      '/swagger.json',
+      '/v3/api-docs',
+      '/api-docs',
+    ];
+    const openApiReferences = new Map<string, DiscoveredReference>();
+
+    for (const candidate of candidates) {
+      const candidateUrl = new URL(candidate, startOrigin).toString();
+      const decision = validateTargetUrl(candidateUrl, scope);
+      if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) {
+        continue;
+      }
+
+      try {
+        const response = await request(decision.normalizedUrl, scope, {
+          method: 'GET',
+          timeoutMs: limits.timeoutMs,
+          maxResponseBytes: Math.min(limits.maxResponseBytes, 512_000),
+          headers: headersForUrl(decision.normalizedUrl),
+          cookies: cookiesForUrl(decision.normalizedUrl),
+        });
+        if (
+          response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          new URL(response.url).origin !== startOrigin
+        ) continue;
+
+        let document: unknown;
+        try {
+          document = JSON.parse(response.body.toString('utf8')) as unknown;
+        } catch {
+          continue;
+        }
+        for (const reference of extractOpenApiReferences(document, startDecision.normalizedUrl, scope)) {
+          const key = `${reference.url}:${reference.method ?? ''}`;
+          openApiReferences.set(key, reference);
+          discoveredUrls.add(reference.url);
+        }
+      } catch {
+        failures.push({
+          url: decision.normalizedUrl,
+          code: 'OPENAPI_DISCOVERY_FAILED',
+          message: 'OpenAPI document could not be retrieved safely.',
+        });
+      }
+    }
+
+    if (openApiReferences.size > 0) {
+      pages[0] = {
+        ...pages[0]!,
+        references: [...pages[0]!.references, ...openApiReferences.values()],
+      };
     }
   }
 
