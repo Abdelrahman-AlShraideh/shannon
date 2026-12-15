@@ -89,6 +89,17 @@ describe('Passive security header analysis', () => {
     assert.ok(findings.every(finding => finding.recommendation.length > 0));
   });
 
+  it('does not persist raw response header values in evidence', () => {
+    const findings = analyzeSecurityHeaders({
+      'x-content-type-options': 'Bearer private-secret',
+      'content-security-policy': "default-src 'self'; object-src private-secret",
+    }, { isHttps: true });
+    const evidence = findings.map(finding => finding.evidence).join(' ');
+
+    assert.ok(!evidence.includes('private-secret'));
+    assert.ok(evidence.includes('object-src directive was present'));
+  });
+
   it('checks security attributes on session-like cookies', () => {
     const findings = analyzeSecurityHeaders({
       'set-cookie': ['sessionId=abc123; Path=/; SameSite=Lax'],
