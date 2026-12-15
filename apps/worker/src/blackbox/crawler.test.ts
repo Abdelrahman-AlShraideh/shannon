@@ -270,6 +270,56 @@ describe('Scope-aware crawler', () => {
     assert.ok(!requested.some(item => item.url.includes('/api/users')));
   });
 
+  it('discovers bounded same-origin OpenAPI references without invoking documented methods', async () => {
+    const requested: Array<{ url: string; method: string; maxResponseBytes?: number }> = [];
+    const openApi = {
+      openapi: '3.0.0',
+      paths: {
+        '/api/users': {
+          get: {
+            parameters: [
+              { name: 'q', in: 'query' },
+              { name: 'api_key', in: 'query' },
+            ],
+          },
+          post: {
+            parameters: [{ name: 'user_id', in: 'path' }],
+          },
+        },
+        'https://outside.example/collect': { get: {} },
+      },
+    };
+    const request: SafeRequest = async (url, _scope, options) => {
+      requested.push({
+        url,
+        method: options?.method ?? 'GET',
+        ...(options?.maxResponseBytes !== undefined && { maxResponseBytes: options.maxResponseBytes }),
+      });
+      if (url === 'https://example.com/openapi.json') {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify(openApi)),
+          redirects: 0,
+        };
+      }
+      if (url === 'https://example.com/') return htmlResponse(url, '<title>Home</title>');
+      return { ...htmlResponse(url, ''), statusCode: 404 };
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, { discoverOpenApi: true }, request);
+    const apiReferences = result.pages[0]?.references.filter(reference => reference.kind === 'api-reference') ?? [];
+
+    assert.ok(apiReferences.some(reference => reference.url === 'https://example.com/api/users' && reference.method === 'GET'));
+    assert.ok(apiReferences.some(reference => reference.url === 'https://example.com/api/users' && reference.method === 'POST'));
+    assert.ok(apiReferences.some(reference => reference.parameters?.includes('api_key')));
+    assert.ok(!apiReferences.some(reference => reference.url.includes('outside.example')));
+    assert.equal(requested.length, 6);
+    assert.ok(requested.every(entry => entry.method === 'GET'));
+    assert.ok(requested.filter(entry => entry.url !== 'https://example.com/').every(entry => entry.maxResponseBytes === 512_000));
+  });
+
   it('sends OPTIONS only when requested and records advertised methods', async () => {
     const methods: string[] = [];
     const request: SafeRequest = async (url, _scope, options) => {
