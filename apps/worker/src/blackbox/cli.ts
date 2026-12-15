@@ -12,6 +12,7 @@ import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import { createOpenAiCompatibleTriage } from './ai-triage.js';
 import { createArtexCoverageTask } from './artex-client.js';
 import { loadFindingStore, setFindingDisposition, syncFindingStore, type FindingDisposition } from './findings-store.js';
+import { runSafeTransactionSuite, type SafeTransactionSuite } from './transaction-tests.js';
 
 interface CliOptions {
   readonly url: string;
@@ -33,6 +34,7 @@ interface CliOptions {
   readonly artexConfirmDomainEgress: boolean;
   readonly artexTimeoutSeconds: number;
   readonly findingsStorePath: string;
+  readonly transactionsFile?: string;
 }
 
 async function hasRealDirectoryPath(directoryPath: string, allowMissing = false): Promise<boolean> {
@@ -146,6 +148,7 @@ Required:
   --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
   --headers-file <path>        Optional private JSON file with approved auth headers (HTTPS only)
   --storage-state-file <path>  Optional private Playwright state file; replays matching cookies only
+  --transactions-file <path>   Optional private JSON file with read-only transaction scenarios
   --confirm-authorized         Confirm you own the target or have written permission
 
 Options:
@@ -164,6 +167,8 @@ Options:
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
   --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
   --findings-store <path>       Persistent findings database (default: ./blackbox-findings.json)
+
+Transaction suites allow only GET, HEAD, and OPTIONS. Results contain status metadata, not response bodies.
 
 Finding dispositions: observed, needs-review, confirmed, false-positive, accepted-risk
 A non-observed disposition requires an analyst note.
@@ -207,7 +212,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-duration-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--artex-timeout-seconds', '--findings-store',
+    '--timeout-ms', '--max-duration-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store',
   ]);
   const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
@@ -303,6 +308,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     ...(values.get('--storage-state-file') !== undefined && {
       storageStateFile: path.resolve(values.get('--storage-state-file')!),
     }),
+    ...(values.get('--transactions-file') !== undefined && {
+      transactionsFile: path.resolve(values.get('--transactions-file')!),
+    }),
     artexSubmit,
     artexConfirmDomainEgress,
     artexTimeoutSeconds: parsePositiveInteger(values.get('--artex-timeout-seconds'), 3600, '--artex-timeout-seconds'),
@@ -386,6 +394,15 @@ async function main(): Promise<void> {
     cookies = await loadPlaywrightCookies(options.storageStateFile);
   }
 
+  const transactionSuite: SafeTransactionSuite | undefined = options.transactionsFile === undefined
+    ? undefined
+    : JSON.parse(await readBoundedRegularFile(
+        options.transactionsFile,
+        512_000,
+        'Transaction suite file',
+        true,
+      )) as SafeTransactionSuite;
+
   const outputParent = path.dirname(options.outputPath);
   if (!await hasRealDirectoryPath(outputParent, true)) {
     throw new Error('Report output parent path must contain only real directories.');
@@ -423,11 +440,27 @@ async function main(): Promise<void> {
     ...(aiTriageProvider !== undefined && { aiTriageProvider }),
   });
 
+  const transactionResults = transactionSuite === undefined
+    ? undefined
+    : await runSafeTransactionSuite(transactionSuite, scope, {
+        timeoutMs: options.timeoutMs,
+        maxDurationMs: Math.min(options.maxDurationMs, 120_000),
+        maxResponseBytes: Math.min(options.maxResponseBytes, 256_000),
+      });
+
   await Promise.all([
     writeAtomicPrivateFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n'),
     writeAtomicPrivateFile(path.join(options.outputPath, 'report.md'), result.markdown),
     writeAtomicPrivateFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(result.sarif, null, 2) + '\n'),
   ]);
+
+  if (transactionResults !== undefined) {
+    await writeAtomicPrivateFile(
+      path.join(options.outputPath, 'transactions.json'),
+      JSON.stringify(transactionResults, null, 2) + '\n',
+    );
+    process.stdout.write(`Read-only transaction suite: ${transactionResults.status} (${transactionResults.scenarios.length} scenarios).\\n`);
+  }
 
   if (options.artexSubmit) {
     try {
