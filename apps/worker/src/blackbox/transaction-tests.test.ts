@@ -64,6 +64,77 @@ describe('Safe transaction test engine', () => {
     assert.equal(result.scenarios[0]?.steps[0]?.errorCode, 'AUTH_CONTEXT_ORIGIN_MISMATCH');
   });
 
+  it('compares owner and second test identity without retaining response bodies', async () => {
+    const calls: Array<{ authorization: string | undefined; method: string }> = [];
+    const request: SafeRequest = async (url, _scope, options = {}) => {
+      calls.push({
+        authorization: options.headers?.authorization,
+        method: options.method ?? 'GET',
+      });
+      return {
+        url,
+        statusCode: calls.length === 1 ? 200 : 403,
+        headers: {},
+        body: Buffer.from('private response body'),
+        redirects: 0,
+      };
+    };
+    const result = await runSafeTransactionSuite({
+      scenarios: [],
+      contexts: {
+        owner: { origin: 'https://example.com', headers: { authorization: 'Bearer owner-test-token' } },
+        other: { origin: 'https://example.com', headers: { authorization: 'Bearer other-test-token' } },
+      },
+      authorizationChecks: [{
+        id: 'owned-record',
+        url: 'https://example.com/api/records/record-created-by-owner',
+        ownerContext: 'owner',
+        otherContext: 'other',
+      }],
+    }, scope, {}, request);
+
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(calls.map(call => call.method), ['GET', 'GET']);
+    assert.deepEqual(calls.map(call => call.authorization), ['Bearer owner-test-token', 'Bearer other-test-token']);
+    assert.deepEqual(result.authorizationChecks[0], {
+      id: 'owned-record',
+      url: 'https://example.com/api/records/record-created-by-owner',
+      status: 'passed',
+      ownerStatusCode: 200,
+      otherStatusCode: 403,
+    });
+    assert.doesNotMatch(JSON.stringify(result), /owner-test-token|other-test-token|private response body/u);
+  });
+
+  it('marks a record readable by both designated identities as a review lead', async () => {
+    let calls = 0;
+    const request: SafeRequest = async url => ({
+      url,
+      statusCode: ++calls === 1 ? 200 : 200,
+      headers: {},
+      body: Buffer.alloc(0),
+      redirects: 0,
+    });
+    const result = await runSafeTransactionSuite({
+      scenarios: [],
+      contexts: {
+        owner: { origin: 'https://example.com' },
+        other: { origin: 'https://example.com' },
+      },
+      authorizationChecks: [{
+        id: 'record-boundary',
+        url: 'https://example.com/api/records/owned-by-owner',
+        ownerContext: 'owner',
+        otherContext: 'other',
+      }],
+    }, scope, {}, request);
+
+    assert.equal(result.status, 'needs-review');
+    assert.equal(result.authorizationChecks[0]?.status, 'needs-review');
+    assert.equal(result.authorizationChecks[0]?.ownerStatusCode, 200);
+    assert.equal(result.authorizationChecks[0]?.otherStatusCode, 200);
+  });
+
   it('blocks state-changing paths and stops the scenario before sending requests', async () => {
     let requests = 0;
     const request: SafeRequest = async () => {
