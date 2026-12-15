@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -130,6 +130,22 @@ describe('Finding store', () => {
       }
       await writeFile(oversizedPath, 'x'.repeat(10 * 1024 * 1024 + 1), { mode: 0o600 });
       await assert.rejects(loadFindingStore(oversizedPath), /10 MB safety limit/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects symlinked ancestors of the finding store directory', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-findings-parent-link-'));
+    const realDirectory = path.join(directory, 'real');
+    const nestedDirectory = path.join(realDirectory, 'nested');
+    const linkedDirectory = path.join(directory, 'linked');
+    const storePath = path.join(linkedDirectory, 'nested', 'findings.json');
+    try {
+      await mkdir(nestedDirectory, { recursive: true });
+      await symlink(realDirectory, linkedDirectory, 'dir');
+      await assert.rejects(loadFindingStore(storePath), FindingStoreError);
+      await assert.rejects(syncFindingStore(storePath, report), FindingStoreError);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
