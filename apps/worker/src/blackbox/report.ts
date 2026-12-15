@@ -299,7 +299,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const reference of references) {
       lines.push(
-        `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
+        `| ${markdownCell(reference.kind)} | ${markdownCell(reference.method ?? '—')} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
   }
