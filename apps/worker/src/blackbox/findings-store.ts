@@ -3,6 +3,7 @@ import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { BlackboxReport } from './report.js';
+import { sanitizeParameterName } from './parameter-analysis.js';
 
 export type FindingDisposition = 'observed' | 'needs-review' | 'confirmed' | 'false-positive' | 'accepted-risk';
 
@@ -67,9 +68,8 @@ function isSafeStoredUrl(value: unknown): value is string {
   try {
     const parsed = new URL(value);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
-    for (const key of parsed.searchParams.keys()) {
-      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key) &&
-          parsed.searchParams.get(key) !== '[REDACTED]') return false;
+    for (const [key, value] of parsed.searchParams) {
+      if (value !== '[REDACTED]' || sanitizeParameterName(key) !== key) return false;
     }
     return true;
   } catch {
@@ -115,9 +115,11 @@ function sanitizeHttpUrl(rawUrl: string): string {
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
       throw new Error('Unsupported URL.');
     }
-    for (const key of [...parsed.searchParams.keys()]) {
-      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key)) {
-        parsed.searchParams.set(key, '[REDACTED]');
+    const queryEntries = [...parsed.searchParams.entries()];
+    if (queryEntries.length > 0) {
+      parsed.search = '';
+      for (const [key] of queryEntries) {
+        parsed.searchParams.append(sanitizeParameterName(key), '[REDACTED]');
       }
     }
     const segments = parsed.pathname.split('/');
@@ -132,6 +134,22 @@ function sanitizeHttpUrl(rawUrl: string): string {
   } catch {
     throw new FindingStoreError('A finding contains an invalid or unsafe URL.');
   }
+}
+
+function sanitizeStoredText(value: string): string {
+  const sanitized = value
+    .replace(/https?:\\/\\/[^\\s"'<>]+/giu, rawUrl => {
+      const trailing = /[),.;]+$/u.exec(rawUrl)?.[0] ?? '';
+      const candidate = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
+      try {
+        return sanitizeHttpUrl(candidate) + trailing;
+      } catch {
+        return '[REDACTED_URL]';
+      }
+    })
+    .replace(/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|csrf|xsrf)(\\s*[:=]\\s*)[^\\s,;]+/giu, '$1$2[REDACTED]')
+    .replace(/[\\u0000-\\u001f\\u007f]/gu, ' ');
+  return sanitized.slice(0, 4000);
 }
 
 function fingerprint(target: string, ruleId: string, url: string): string {
@@ -223,15 +241,15 @@ export async function syncFindingStore(
     const previous = byFingerprint.get(key);
     if (previous) {
       byFingerprint.set(key, {
-        ...previous, title: finding.title, severity: finding.severity,
-        evidence: finding.evidence, recommendation: finding.recommendation, lastSeenAt: now,
+        ...previous, title: sanitizeStoredText(finding.title), severity: finding.severity,
+        evidence: sanitizeStoredText(finding.evidence), recommendation: sanitizeStoredText(finding.recommendation), lastSeenAt: now,
       });
       refreshed++;
     } else {
       byFingerprint.set(key, {
         id: key, fingerprint: key, target: safeTarget, ruleId: finding.id,
-        title: finding.title, severity: finding.severity, url: safeUrl,
-        evidence: finding.evidence, recommendation: finding.recommendation,
+        title: sanitizeStoredText(finding.title), severity: finding.severity, url: safeUrl,
+        evidence: sanitizeStoredText(finding.evidence), recommendation: sanitizeStoredText(finding.recommendation),
         status: 'observed', firstSeenAt: now, lastSeenAt: now,
       });
       added++;
