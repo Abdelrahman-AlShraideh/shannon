@@ -257,6 +257,7 @@ interface CliArgs {
   authOnly: boolean;
   validateModel: boolean;
   blackboxAssessment: boolean;
+  confirmAuthorized: boolean;
   resumeFromWorkspace?: string;
 }
 
@@ -293,6 +294,7 @@ function parseCliArgs(argv: string[]): CliArgs {
   let authOnly = false;
   let validateModel = false;
   let blackboxAssessment = false;
+  let confirmAuthorized = false;
   let resumeFromWorkspace: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -335,6 +337,8 @@ function parseCliArgs(argv: string[]): CliArgs {
       validateModel = true;
     } else if (arg === '--blackbox') {
       blackboxAssessment = true;
+    } else if (arg === '--confirm-authorized') {
+      confirmAuthorized = true;
     } else if (arg && !arg.startsWith('-')) {
       if (!webUrl) {
         webUrl = arg;
@@ -347,6 +351,11 @@ function parseCliArgs(argv: string[]): CliArgs {
   if (!webUrl || !repoPath) {
     console.error('Error: webUrl and repoPath are required');
     showUsage();
+    process.exit(1);
+  }
+
+  if (blackboxAssessment && !confirmAuthorized) {
+    console.error('Error: --blackbox requires --confirm-authorized to attest that the target is covered by written permission.');
     process.exit(1);
   }
 
@@ -374,6 +383,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     authOnly,
     validateModel,
     blackboxAssessment,
+    confirmAuthorized,
     ...(configPath && { configPath }),
     ...(customerOutputPath && { customerOutputPath }),
     ...(resumeFromWorkspace && { resumeFromWorkspace }),
