@@ -70,6 +70,7 @@ describe('Blackbox report generation', () => {
         durationMs: 5,
         status: 'needs-review',
         scenarios: [],
+        authorizationDiscoveries: [],
         authorizationChecks: [{
           id: 'record-boundary',
           url: 'https://example.com/api/records/one?access_token=private-query',
