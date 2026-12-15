@@ -352,14 +352,14 @@ describe('Safe HTTP Client', () => {
       return response();
     }, resolver);
 
-    const deeplyEncodedPath = Array.from({ length: 5 }).reduce<string>(
-      value => encodeURIComponent(value),
-      '/logout',
-    );
-    const deeplyEncodedAction = Array.from({ length: 4 }).reduce<string>(
-      value => encodeURIComponent(value),
-      'delete',
-    );
+    let deeplyEncodedPath = '/logout';
+    for (let depth = 0; depth < 5; depth++) {
+      deeplyEncodedPath = encodeURIComponent(deeplyEncodedPath);
+    }
+    let deeplyEncodedAction = 'delete';
+    for (let depth = 0; depth < 4; depth++) {
+      deeplyEncodedAction = encodeURIComponent(deeplyEncodedAction);
+    }
     for (const url of [
       'https://example.com/logout',
       'https://example.com/delete-account',
