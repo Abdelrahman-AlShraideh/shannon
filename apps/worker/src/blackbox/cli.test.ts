@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -106,6 +106,35 @@ describe('Blackbox assessment CLI input safety', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  it('reuses an existing report directory and restricts its permissions', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-output-reuse-'));
+    const scopePath = path.join(directory, 'scope.json');
+    const outputPath = path.join(directory, 'reports');
+    try {
+      await writeFile(scopePath, JSON.stringify({
+        allowedHosts: ['example.com'],
+        allowedPorts: [443],
+      }), { mode: 0o600 });
+      await mkdir(outputPath, { mode: 0o755 });
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        '--url', 'https://example.com/logout',
+        '--scope', scopePath,
+        '--confirm-authorized',
+        '--out', outputPath,
+      ], { encoding: 'utf8' });
+
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /state-changing starting URL/);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(outputPath)).mode & 0o777, 0o700);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('rejects report output paths beneath symlinked parent directories before crawling', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-output-parent-link-'));
     const realDirectory = path.join(directory, 'real');
