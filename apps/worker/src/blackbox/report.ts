@@ -81,11 +81,6 @@ function sanitizeContentType(rawContentType: string): string {
     : '[REDACTED]';
 }
 
-function redactUrl(rawUrl: string): string {^_.+-]+$/u.test(mediaType)
-    ? mediaType
-    : '[REDACTED]';
-}
-
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
