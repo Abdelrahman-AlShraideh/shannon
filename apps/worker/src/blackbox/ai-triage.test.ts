@@ -263,7 +263,7 @@ describe('OpenAI-compatible AI triage', () => {
       ...crawl,
       pages: [{
         ...crawl.pages[0]!,
-        references: Array.from({ length: 2_000 }, (_, index) => ({
+        references: Array.from({ length: 10_000 }, (_, index) => ({
           url: `https://example.com/${Array.from({ length: 30 }, () => 'endpoint').join('/')}/${index}`,
           kind: 'api-reference' as const,
         })),
