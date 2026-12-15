@@ -446,6 +446,24 @@ describe('Safe HTTP Client', () => {
     assert.equal(called, false);
   });
 
+  it('returns redirect metadata without contacting the redirect destination when configured', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: 'https://redirect.example.invalid/path' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+    const result = await client('https://example.com/', scope, {
+      followRedirects: false,
+      maxRedirects: 0,
+    });
+    assert.equal(result.statusCode, 302);
+    assert.equal(result.headers.location, 'https://redirect.example.invalid/path');
+    assert.equal(calls, 1);
+  });
+
   it('blocks unauthenticated requests and redirects to state-changing URLs', async () => {
     const unfilteredScope = { ...scope, excludedPaths: [] };
     let calls = 0;
