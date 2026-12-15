@@ -18,7 +18,7 @@ export interface ParameterInventoryEntry {
   readonly referenceCount: number;
 }
 
-const SENSITIVE_NAME = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
+const SENSITIVE_NAME = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|\\bsid\\b|\\bjwt\\b)/iu;
 const SAFE_PARAMETER_NAME = /^[a-z0-9_.-]{1,64}$/iu;
 
 export function sanitizeParameterName(name: string): string {
