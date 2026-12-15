@@ -331,6 +331,33 @@ describe('Scope-aware crawler', () => {
     assert.ok(requested.filter(entry => entry.url !== 'https://example.com/').every(entry => entry.maxResponseBytes === 512_000));
   });
 
+  it('caps OpenAPI references across documents at 500', async () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 600 }, (_, index) => [`/api/resource-${index}`, { get: {} }]),
+    );
+    const request: SafeRequest = async url => {
+      if (url.endsWith('/')) return htmlResponse(url, '<html></html>');
+      if (url.endsWith('/openapi.json')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ paths })),
+          redirects: 0,
+        };
+      }
+      return { url, statusCode: 404, headers: {}, body: Buffer.alloc(0), redirects: 0 };
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 1,
+      discoverOpenApi: true,
+    }, request);
+    const apiReferences = result.pages[0]?.references.filter(reference => reference.kind === 'api-reference') ?? [];
+
+    assert.equal(apiReferences.length, 500);
+  });
+
   it('sends OPTIONS only when requested and records advertised methods', async () => {
     const methods: string[] = [];
     const request: SafeRequest = async (url, _scope, options) => {
