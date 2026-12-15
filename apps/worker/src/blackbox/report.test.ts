@@ -99,7 +99,7 @@ describe('Blackbox report generation', () => {
       pages: [{
         ...crawl.pages[0]!,
         title: 'private-secret title',
-        contentType: 'text/html\\r\\nX-Secret: private-secret',
+        contentType: 'text/html\r\nX-Secret: private-secret',
       }],
     };
     const report = createBlackboxReport(metadataCrawl);
