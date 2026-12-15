@@ -103,8 +103,9 @@ function validateSuite(suite: SafeTransactionSuite): void {
   const contextNames = new Set(contextEntries.map(([name]) => name));
   const checkIds = new Set<string>();
   for (const check of authorizationChecks) {
-    if (!check || typeof check !== 'object' || !validIdentifier(check.id) || checkIds.has(check.id) ||
+    if (!check || typeof check !== 'object' || typeof check.id !== 'string' || !validIdentifier(check.id) || checkIds.has(check.id) ||
         typeof check.url !== 'string' || check.url.length === 0 || check.url.length > 4096 ||
+        typeof check.ownerContext !== 'string' || typeof check.otherContext !== 'string' ||
         !validIdentifier(check.ownerContext) || !validIdentifier(check.otherContext) ||
         check.ownerContext === check.otherContext || !contextNames.has(check.ownerContext) || !contextNames.has(check.otherContext) ||
         (check.method !== undefined && !['GET', 'HEAD'].includes(check.method)) ||
