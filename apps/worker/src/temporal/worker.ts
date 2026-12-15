@@ -275,7 +275,8 @@ function showUsage(): void {
   console.log('  --pipeline-testing     Use minimal prompts for fast testing');
   console.log('  --validate-auth        Validate authentication only, then stop');
   console.log('  --validate-model       Validate the AI model only, then stop');
-  console.log('  --blackbox             Run scoped passive Blackbox discovery after browser authentication\n');
+  console.log('  --blackbox             Run scoped passive Blackbox discovery after browser authentication');
+  console.log('  --confirm-authorized   Confirm written authorization for the Blackbox target\n');
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
