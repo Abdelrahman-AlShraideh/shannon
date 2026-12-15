@@ -376,7 +376,7 @@ This fork includes a standalone experimental Blackbox assessment CLI under `pnpm
 
 The module provides explicit host/port/path scope enforcement, public-DNS validation, IP-pinned HTTP(S) requests, redirect revalidation, bounded crawling, passive security and CORS observations, static SPA/API reference discovery, categorized parameter inventory, JSON/Markdown/SARIF reports, optional metadata-only AI triage, and an explicitly acknowledged ARTEX coverage-task handoff. It also keeps a local persistent findings store with analyst-controlled dispositions across repeat scans. When invoked inside the Temporal workflow, it can reuse the private Playwright session's cookies after browser authentication; only cookies are replayed, not localStorage.
 
-It is **not yet a full autonomous vulnerability verifier**: parameter categories are passive heuristics, not tests; active parameter mutation, browser-driven Blackbox interaction, local exploit verification, standalone distributed job orchestration, and production ARTEX end-to-end validation remain incomplete. AI output is always an unverified hypothesis.
+It is **not yet a full autonomous vulnerability verifier**: parameter categories are passive heuristics, not tests; active parameter mutation, browser-driven Blackbox interaction, local exploit verification, and live ARTEX end-to-end validation remain incomplete. Durable runs are available through Shannon's Temporal workflow; the standalone CLI is synchronous. AI output is always an unverified hypothesis.
 
 See [Blackbox Agent documentation](docs/blackbox-agent.md) for setup, scope configuration, safety limits, and usage. Only scan assets covered by explicit written authorization.
 
