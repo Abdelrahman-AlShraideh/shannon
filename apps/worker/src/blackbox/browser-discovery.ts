@@ -12,6 +12,7 @@ export interface BrowserDiscoveryOptions {
   readonly maxDepth?: number;
   readonly timeoutMs?: number;
   readonly maxDurationMs?: number;
+  readonly maxRequests?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -158,6 +159,7 @@ export async function discoverWithPlaywright(
   const maxDepth = boundedInteger(options.maxDepth, 2, 5);
   const timeoutMs = boundedInteger(options.timeoutMs, 10_000, 120_000);
   const maxDurationMs = boundedInteger(options.maxDurationMs, 120_000, 900_000);
+  const maxRequests = boundedInteger(options.maxRequests, 1000, 5000);
   const session = `shannon-blackbox-${randomUUID()}`;
   const sessionArg = `-s=${session}`;
   const startedAt = Date.now();
@@ -184,13 +186,19 @@ export async function discoverWithPlaywright(
       const depthLimit = ${maxDepth};
       const requestTimeoutMs = ${timeoutMs};
       const totalBudgetMs = ${maxDurationMs};
+      const requestLimit = ${maxRequests};
       const isPotentiallyStateChangingUrl = ${isPotentiallyStateChangingUrl.toString()};
       const context = page.context();
+      let requestCount = 0;
       await context.route('**/*', async route => {
+        requestCount++;
+        const resourceType = route.request().resourceType();
         let requestUrl;
         try { requestUrl = new URL(route.request().url()); } catch { await route.abort(); return; }
         const method = route.request().method().toUpperCase();
-        if (requestUrl.origin !== targetOrigin ||
+        if (requestCount > requestLimit ||
+            !['document', 'script', 'xhr', 'fetch', 'stylesheet'].includes(resourceType) ||
+            requestUrl.origin !== targetOrigin ||
             !['GET', 'HEAD', 'OPTIONS'].includes(method) ||
             isPotentiallyStateChangingUrl(requestUrl)) {
           await route.abort();
