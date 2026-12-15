@@ -178,11 +178,11 @@ export async function validateAuthentication(
     cancellationSignal,
     submitTool,
     attemptNumber,
-  );
-
-  // Browser automation may have written a session file even when login validation failed.
-  // Restrict it immediately so a failed attempt cannot leave reusable credentials broadly readable.
-  await restrictSavedAuthStatePermissions(stateFile);
+  ).finally(async () => {
+    // Browser automation may have written a session file even when login validation fails
+    // or the agent executor throws. Restrict it before propagating either outcome.
+    await restrictSavedAuthStatePermissions(stateFile);
+  });
 
   let classification = classifyResult(result, authentication);
 
