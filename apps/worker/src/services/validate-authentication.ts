@@ -144,8 +144,7 @@ export async function validateAuthentication(
     ),
   );
   try {
-    const stateDirectory = await lstat(path.dirname(stateFile));
-    if (stateDirectory.isSymbolicLink() || !stateDirectory.isDirectory()) {
+    if (!await hasRealDirectoryPath(path.dirname(stateFile))) {
       return failAuthStatePreflight('Preflight session-state directory must be a real directory.');
     }
   } catch {
@@ -230,11 +229,28 @@ export async function validateAuthentication(
   return ok(metrics);
 }
 
+async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function restrictSavedAuthStatePermissions(stateFile: string): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    const parentInfo = await lstat(path.dirname(stateFile));
-    if (parentInfo.isSymbolicLink() || !parentInfo.isDirectory()) return false;
+    if (!await hasRealDirectoryPath(path.dirname(stateFile))) return false;
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
       if (linkInfo.isSymbolicLink()) return false;
@@ -267,9 +283,8 @@ export async function verifySavedAuthState(stateFile: string, logger: ActivityLo
 
   let handle: Awaited<ReturnType<typeof open>>;
   try {
-    const parentInfo = await lstat(path.dirname(stateFile));
-    if (parentInfo.isSymbolicLink() || !parentInfo.isDirectory()) {
-      return fail('Preflight session-state parent must be a real directory.');
+    if (!await hasRealDirectoryPath(path.dirname(stateFile))) {
+      return fail('Preflight session-state parent path must contain only real directories.');
     }
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
