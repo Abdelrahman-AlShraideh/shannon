@@ -91,7 +91,7 @@ describe('Blackbox assessment orchestration', () => {
       {
         aiTriageProvider: {
           analyze: async () => {
-            throw new Error('provider unavailable');
+            throw new Error('provider unavailable: Authorization: Bearer private-secret');
           },
         },
       },
@@ -99,7 +99,8 @@ describe('Blackbox assessment orchestration', () => {
     );
 
     assert.equal(result.report.summary.pagesVisited, 1);
-    assert.equal(result.aiTriageError, 'provider unavailable');
+    assert.match(result.aiTriageError ?? '', /Provider details are omitted/);
+    assert.ok(!JSON.stringify(result.report).includes('private-secret'));
     assert.match(result.markdown, /AI triage failed/);
   });
 });
