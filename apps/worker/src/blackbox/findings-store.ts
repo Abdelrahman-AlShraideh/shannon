@@ -66,12 +66,7 @@ function isIsoDate(value: unknown): value is string {
 function isSafeStoredUrl(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 4096) return false;
   try {
-    const parsed = new URL(value);
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
-    for (const [key, value] of parsed.searchParams) {
-      if (value !== '[REDACTED]' || sanitizeParameterName(key) !== key) return false;
-    }
-    return true;
+    return sanitizeHttpUrl(value) === value;
   } catch {
     return false;
   }
