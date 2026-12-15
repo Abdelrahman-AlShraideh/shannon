@@ -15,7 +15,7 @@
  * Business logic is delegated to services in src/services/.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ApplicationFailure, Context, heartbeat } from '@temporalio/activity';
@@ -114,7 +114,8 @@ import { atomicWrite, fileExists, readJson } from '../utils/file-io.js';
 import {
   runBlackboxAssessment,
 } from '../blackbox/assessment.js';
-import { loadPlaywrightStorageState, parsePlaywrightStorageState, parsePlaywrightLocalStorageInventory } from '../blackbox/playwright-storage-state.js';
+import { discoverWithPlaywright } from '../blackbox/browser-discovery.js';
+import { createPlaywrightStorageStateForOrigin, loadPlaywrightStorageState, parsePlaywrightStorageState, parsePlaywrightLocalStorageInventory } from '../blackbox/playwright-storage-state.js';
 import type { BlackboxScope } from '../blackbox/scope.js';
 import { syncFindingStore } from '../blackbox/findings-store.js';
 import { createActivityLogger } from './activity-logger.js';
@@ -1177,6 +1178,7 @@ export async function runBlackboxAssessmentActivity(
     });
   }, HEARTBEAT_INTERVAL_MS);
 
+  let browserStateFile: string | undefined;
   try {
     const logger = createActivityLogger();
     const target = new URL(input.webUrl);
@@ -1200,6 +1202,23 @@ export async function runBlackboxAssessmentActivity(
     const localStorageInventory = storageState === undefined
       ? { origin: target.origin, keyCount: 0, keys: [] as string[] }
       : parsePlaywrightLocalStorageInventory(storageState, target.origin);
+    const browserStorageState = storageState === undefined
+      ? { cookies: [], origins: [] as readonly { origin: string; localStorage: readonly { name: string; value: string }[] }[] }
+      : createPlaywrightStorageStateForOrigin(storageState, target.origin);
+    const hasBrowserCredentials = browserStorageState.cookies.length > 0 ||
+      browserStorageState.origins.some(origin => origin.localStorage.length > 0);
+    if (hasBrowserCredentials && target.protocol !== 'https:') {
+      throw ApplicationFailure.nonRetryable(
+        'Authenticated Blackbox browser replay requires HTTPS.',
+        failureType('ConfigurationError'),
+      );
+    }
+    if (!await hasRealDirectoryPath(path.dirname(stateFile))) {
+      throw new Error('Blackbox browser state parent path must contain only real directories.');
+    }
+    browserStateFile = path.join(path.dirname(stateFile), `.blackbox-browser-state-${randomUUID()}.json`);
+    await fs.writeFile(browserStateFile, JSON.stringify(browserStorageState), { flag: 'wx', mode: 0o600 });
+    if (process.platform !== 'win32') await fs.chmod(browserStateFile, 0o600);
     if (hasStorageState && cookies.length === 0) {
       logger.warn('Playwright storage state contains no cookies; localStorage is not replayed by the HTTP Blackbox crawler.');
     }
@@ -1215,6 +1234,13 @@ export async function runBlackboxAssessmentActivity(
       sameOriginLocalStorageKeys: localStorageInventory.keyCount,
     });
 
+    const browserCrawl = await discoverWithPlaywright(input.webUrl, browserStateFile, {
+      maxPages: 25,
+      maxDepth: 2,
+      timeoutMs: 10_000,
+      maxDurationMs: 300_000,
+      signal: cancellationSignal,
+    });
     const result = await runBlackboxAssessment(input.webUrl, scope, {
       maxPages: 25,
       maxDepth: 2,
@@ -1227,6 +1253,7 @@ export async function runBlackboxAssessmentActivity(
       discoverOpenApi: true,
       probeOptions: true,
       localStorageInventory,
+      browserCrawl,
       ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
       ...(cookies.length > 0 && { cookies }),
     });
@@ -1276,6 +1303,7 @@ export async function runBlackboxAssessmentActivity(
     };
   } finally {
     clearInterval(heartbeatInterval);
+    if (browserStateFile !== undefined) await fs.rm(browserStateFile, { force: true });
   }
 }
 
