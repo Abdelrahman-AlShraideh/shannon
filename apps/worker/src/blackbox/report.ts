@@ -364,7 +364,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const failure of report.failures) {
       lines.push(
-        `- ${markdownInline(failure.code)}: ${markdownCell(failure.url)} — ${markdownInline(failure.message)}`,
+        `- ${markdownInline(failure.code)}: ${markdownCell(failure.url)} — Details omitted for safety.`,
       );
     }
     lines.push('');
