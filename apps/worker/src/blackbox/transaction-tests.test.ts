@@ -42,7 +42,7 @@ describe('Safe transaction test engine', () => {
     assert.ok(!serialized.includes('private-token'));
     assert.ok(!serialized.includes('private-query'));
     assert.ok(!serialized.includes('secret-response-body'));
-    assert.ok(serialized.includes('[REDACTED]'));
+    assert.ok(serialized.includes('%5BREDACTED%5D'));
   });
 
   it('blocks credentials from being used with a different origin', async () => {
