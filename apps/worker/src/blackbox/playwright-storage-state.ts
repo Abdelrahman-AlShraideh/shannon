@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { lstat, open, type FileHandle } from 'node:fs/promises';
+import path from 'node:path';
 
 import type { SafeHttpCookie } from './safe-http-client.js';
 
@@ -41,8 +42,29 @@ export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
   });
 }
 
+async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Read a private, bounded Playwright state file without following symlinks. */
 export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
+  if (!await hasRealDirectoryPath(path.dirname(filePath))) {
+    throw new Error('Playwright storage-state parent path must contain only real directories.');
+  }
   if (process.platform === 'win32') {
     try {
       const linkInfo = await lstat(filePath);
