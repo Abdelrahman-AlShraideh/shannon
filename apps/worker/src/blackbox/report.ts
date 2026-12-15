@@ -202,6 +202,23 @@ export function createBlackboxReport(
         })),
       };
 
+  const sanitizedTransactionTests = transactionTests === undefined
+    ? undefined
+    : {
+        ...transactionTests,
+        authorizationChecks: transactionTests.authorizationChecks.map(check => ({
+          ...check,
+          url: redactUrl(check.url),
+        })),
+        scenarios: transactionTests.scenarios.map(scenario => ({
+          ...scenario,
+          steps: scenario.steps.map(step => ({
+            ...step,
+            url: redactUrl(step.url),
+          })),
+        })),
+      };
+
   const findings: BlackboxReportFinding[] = pages.flatMap(page =>
     page.headerFindings.map(finding => ({
       ...finding,
@@ -243,7 +260,7 @@ export function createBlackboxReport(
     robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
-    ...(transactionTests !== undefined && { transactionTests }),
+    ...(sanitizedTransactionTests !== undefined && { transactionTests: sanitizedTransactionTests }),
   };
 }
 
