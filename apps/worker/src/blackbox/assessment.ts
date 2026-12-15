@@ -67,12 +67,12 @@ export async function runBlackboxAssessment(
     : mergeCrawlResults(httpCrawl, options.browserCrawl);
   if (options.probeReflections) {
     crawl = await probeReflectedMarkup(crawl, scope, {
-      timeoutMs: options.timeoutMs,
-      minRequestIntervalMs: options.minRequestIntervalMs,
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
+      ...(options.minRequestIntervalMs !== undefined && { minRequestIntervalMs: options.minRequestIntervalMs }),
       maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
-      signal: options.signal,
-      headers: options.headers,
-      cookies: options.cookies,
+      ...(options.signal !== undefined && { signal: options.signal }),
+      ...(options.headers !== undefined && { headers: options.headers }),
+      ...(options.cookies !== undefined && { cookies: options.cookies }),
     }, request);
   }
   let aiTriage: AiTriageResult | undefined;
