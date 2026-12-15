@@ -41,6 +41,8 @@ describe('AI-planned safe Blackbox agent', () => {
         { targetId: 'target-1', kind: 'reflected-markup' },
         { targetId: 'target-1', kind: 'cors' },
         { targetId: 'unknown-target', kind: 'options' },
+        null as never,
+        { targetId: null, kind: 'options' } as never,
       ],
     };
     const methods: string[] = [];
