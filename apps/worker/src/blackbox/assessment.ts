@@ -62,9 +62,7 @@ export async function runBlackboxAssessment(
     try {
       aiTriage = await options.aiTriageProvider.analyze(crawl);
     } catch (error) {
-      aiTriageError = error instanceof Error
-        ? error.message
-        : 'AI triage failed with an unknown error.';
+      aiTriageError = 'AI triage failed. Provider details are omitted to avoid exposing credentials or target-controlled data.';
     }
   }
 
