@@ -392,6 +392,7 @@ export function createSafeHttpClient(
           const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, waitMs);
           const onAbort = () => { clearTimeout(timer); reject(signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.')); };
           signal.addEventListener('abort', onAbort, { once: true });
+          if (signal.aborted) onAbort();
         });
       }
       if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.');
