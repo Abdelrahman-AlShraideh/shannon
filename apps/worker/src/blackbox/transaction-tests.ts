@@ -89,7 +89,7 @@ function validateSuite(suite: SafeTransactionSuite): void {
           (step.context !== undefined && !contextNames.has(step.context)) ||
           (step.expectedStatusCodes !== undefined &&
             (!Array.isArray(step.expectedStatusCodes) || step.expectedStatusCodes.length > 20 ||
-              step.expectedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599)))) {
+              step.expectedStatusCodes.some((status: unknown) => typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599)))) {
         throw new Error('Transaction suite contains an invalid step.');
       }
       stepIds.add(step.id);
