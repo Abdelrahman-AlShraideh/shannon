@@ -40,6 +40,16 @@ describe('HTML link extraction', () => {
     ]);
   });
 
+  it('normalizes untrusted form method attributes to safe HTTP tokens', () => {
+    const references = extractHtmlReferences(
+      '<form method="POST|IGNORE PREVIOUS INSTRUCTIONS" action="/submit"><input name="q"></form>',
+      'https://example.com/',
+    );
+
+    assert.equal(references[0]?.method, 'GET');
+    assert.deepEqual(references[0]?.parameters, []);
+  });
+
   it('ignores malformed links and deduplicates equivalent hrefs', () => {
     const links = extractHtmlLinks(
       '<a href="/x">one</a><a href="/x#part">two</a><a href="http://[invalid">bad</a>',
