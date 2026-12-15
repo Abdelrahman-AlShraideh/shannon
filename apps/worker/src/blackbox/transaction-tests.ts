@@ -108,8 +108,8 @@ function validateSuite(suite: SafeTransactionSuite): void {
         !validIdentifier(check.ownerContext) || !validIdentifier(check.otherContext) ||
         check.ownerContext === check.otherContext || !contextNames.has(check.ownerContext) || !contextNames.has(check.otherContext) ||
         (check.method !== undefined && !['GET', 'HEAD'].includes(check.method)) ||
-        (check.ownerExpectedStatusCodes !== undefined && (!Array.isArray(check.ownerExpectedStatusCodes) || check.ownerExpectedStatusCodes.length === 0 || check.ownerExpectedStatusCodes.length > 20 || check.ownerExpectedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599))) ||
-        (check.otherDeniedStatusCodes !== undefined && (!Array.isArray(check.otherDeniedStatusCodes) || check.otherDeniedStatusCodes.length === 0 || check.otherDeniedStatusCodes.length > 20 || check.otherDeniedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599)))) {
+        (check.ownerExpectedStatusCodes !== undefined && (!Array.isArray(check.ownerExpectedStatusCodes) || check.ownerExpectedStatusCodes.length === 0 || check.ownerExpectedStatusCodes.length > 20 || check.ownerExpectedStatusCodes.some((status: unknown) => !Number.isInteger(status) || status < 100 || status > 599))) ||
+        (check.otherDeniedStatusCodes !== undefined && (!Array.isArray(check.otherDeniedStatusCodes) || check.otherDeniedStatusCodes.length === 0 || check.otherDeniedStatusCodes.length > 20 || check.otherDeniedStatusCodes.some((status: unknown) => !Number.isInteger(status) || status < 100 || status > 599)))) {
       throw new Error('Transaction suite contains an invalid differential authorization check.');
     }
     checkIds.add(check.id);
