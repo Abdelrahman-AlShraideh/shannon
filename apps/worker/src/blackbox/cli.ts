@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
+import { lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
 import { loadPlaywrightCookies } from './playwright-storage-state.js';
 import path from 'node:path';
@@ -82,6 +83,24 @@ async function readBoundedRegularFile(
     return Buffer.concat(chunks).toString('utf8');
   } finally {
     await handle.close();
+  }
+}
+
+async function writeAtomicPrivateFile(filePath: string, content: string): Promise<void> {
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(temporaryPath, 'wx', 0o600);
+    await handle.writeFile(content, 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename(temporaryPath, filePath);
+  } catch {
+    throw new Error('Unable to atomically write a private assessment report.');
+  } finally {
+    if (handle) await handle.close().catch(() => undefined);
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
   }
 }
 
@@ -352,18 +371,9 @@ async function main(): Promise<void> {
   });
 
   await Promise.all([
-    writeFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n', {
-      encoding: 'utf8',
-      mode: 0o600,
-    }),
-    writeFile(path.join(options.outputPath, 'report.md'), result.markdown, {
-      encoding: 'utf8',
-      mode: 0o600,
-    }),
-    writeFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(result.sarif, null, 2) + '\n', {
-      encoding: 'utf8',
-      mode: 0o600,
-    }),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n'),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.md'), result.markdown),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(result.sarif, null, 2) + '\n'),
   ]);
 
   if (options.artexSubmit) {
@@ -382,8 +392,7 @@ async function main(): Promise<void> {
       process.stdout.write(`ARTEX task created: #${artexResult.taskId} (scope ${artexResult.scopeKind} ${artexResult.targetHost}, operator-approved row #${artexResult.scopeId}).\n`);
       process.stdout.write(`ARTEX tasks: ${artexResult.tasksUrl}\n`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown ARTEX integration error.';
-      process.stderr.write(`ARTEX submission failed; local reports were preserved: ${message}\n`);
+      process.stderr.write('ARTEX submission failed; local reports were preserved. Check ARTEX configuration and service logs.\n');
       process.exitCode = 4;
     }
   }
