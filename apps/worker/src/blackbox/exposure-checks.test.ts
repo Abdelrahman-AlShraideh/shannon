@@ -59,4 +59,13 @@ describe('Possible secret exposure checks', () => {
       [],
     );
   });
+  it('detects common database error disclosures without retaining diagnostic text', () => {
+    const privateDiagnostic = 'SQLSTATE[42S02]: Base table or view not found: private_table_name';
+    const findings = analyzePossibleSecretExposure(privateDiagnostic, 'text/html');
+
+    assert.equal(findings[0]?.id, 'possible-database-error-disclosure');
+    assert.ok(!JSON.stringify(findings).includes('private_table_name'));
+    assert.match(findings[0]?.evidence ?? '', /Values are redacted|pattern matched/iu);
+  });
+
 });
