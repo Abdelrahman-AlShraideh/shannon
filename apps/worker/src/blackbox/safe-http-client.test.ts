@@ -293,7 +293,7 @@ describe('Safe HTTP Client', () => {
     });
     const client = createSafeHttpClient(async () => response(), async () => {
       markLookupStarted?.();
-      return new Promise(() => undefined);
+      return new Promise<Array<{ address: string; family: number }>>(() => undefined);
     });
 
     const pending = client('https://example.com/', scope, {
