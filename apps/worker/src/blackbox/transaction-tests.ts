@@ -96,7 +96,7 @@ function validateSuite(suite: SafeTransactionSuite): void {
   if (!Array.isArray(suite.scenarios) || suite.scenarios.length > MAX_SCENARIOS ||
       !Array.isArray(authorizationChecks) || authorizationChecks.length > MAX_AUTHORIZATION_CHECKS ||
       (suite.scenarios.length === 0 && authorizationChecks.length === 0)) {
-    throw new Error('Transaction suite must contain scenarios or authorization checks within configured limits.');
+    throw new Error('Transaction suite must contain 1 to 20 scenarios or authorization checks within configured limits.');
   }
   const contextEntries = Object.entries(suite.contexts ?? {});
   if (contextEntries.length > 20) throw new Error('Transaction suite exceeds 20 authentication contexts.');
@@ -295,10 +295,13 @@ export async function runSafeTransactionSuite(
       break;
     }
     const send = async (context: SafeTransactionAuthContext): Promise<{ statusCode?: number; errorCode?: string }> => {
+      const remainingNow = maxDurationMs - (Date.now() - started);
+      if (options.signal?.aborted) return { errorCode: 'CANCELLED' };
+      if (remainingNow <= 0) return { errorCode: 'TOTAL_BUDGET_EXCEEDED' };
       try {
         const response = await request(checkUrl.href, scope, {
           method,
-          timeoutMs: Math.min(timeoutMs, remaining),
+          timeoutMs: Math.min(timeoutMs, remainingNow),
           minRequestIntervalMs,
           maxResponseBytes: Math.min(maxResponseBytes, 64_000),
           ...(options.signal !== undefined && { signal: options.signal }),
