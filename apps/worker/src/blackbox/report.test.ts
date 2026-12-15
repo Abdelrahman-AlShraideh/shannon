@@ -104,6 +104,20 @@ describe('Blackbox report generation', () => {
     assert.ok(!serialized.includes('private-secret'));
   });
 
+  it('escapes untrusted URL text before rendering Markdown tables', () => {
+    const injected: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        url: 'https://example.com/[click](javascript:alert(1))',
+      }],
+    };
+    const markdown = renderMarkdownReport(createBlackboxReport(injected));
+
+    assert.doesNotMatch(markdown, /\]\(/);
+    assert.doesNotMatch(markdown, /~~/);
+  });
+
   it('renders Markdown with an explicit non-exploitability caveat', () => {
     const markdown = renderMarkdownReport(createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z'));
 
