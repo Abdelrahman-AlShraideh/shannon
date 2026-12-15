@@ -12,7 +12,8 @@
  * pipeline burns hours on broken auth.
  */
 
-import { chmod, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, rm } from 'node:fs/promises';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { runPiPrompt } from '../ai/pi/pi-executor.js';
@@ -167,7 +168,6 @@ export async function validateAuthentication(
   if (classification.ok) {
     // The state file contains live session credentials. Restrict it before any downstream
     // activity is allowed to read it; the workflow removes it at terminal completion.
-    if (process.platform !== 'win32') await chmod(stateFile, 0o600);
     const sessionCheck = await verifySavedAuthState(stateFile, logger);
     if (!sessionCheck.ok) {
       classification = sessionCheck;
@@ -209,57 +209,71 @@ export async function validateAuthentication(
 }
 
 async function verifySavedAuthState(stateFile: string, logger: ActivityLogger): Promise<Result<void, PentestError>> {
-  let contents: string;
+  const fail = (message: string): Result<void, PentestError> => err(
+    new PentestError(
+      message,
+      'validation',
+      true,
+      { stateFile },
+      ErrorCode.AGENT_EXECUTION_FAILED,
+    ),
+  );
+
+  let handle: Awaited<ReturnType<typeof open>>;
   try {
-    contents = await readFile(stateFile, 'utf8');
+    if (process.platform === 'win32') {
+      const linkInfo = await lstat(stateFile);
+      if (linkInfo.isSymbolicLink()) return fail('Preflight session state must be a regular, non-symlink file.');
+    }
+    const flags = process.platform === 'win32'
+      ? 'r'
+      : constants.O_RDONLY | constants.O_NOFOLLOW;
+    handle = await open(stateFile, flags);
   } catch {
-    return err(
-      new PentestError(
-        `Preflight reported login success but did not save the authenticated session to ${stateFile}.`,
-        'validation',
-        true,
-        { stateFile },
-        ErrorCode.AGENT_EXECUTION_FAILED,
-      ),
-    );
+    return fail('Preflight reported login success but did not save a readable regular session-state file.');
   }
 
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(contents);
-  } catch (parseErr) {
-    const detail = parseErr instanceof Error ? parseErr.message : String(parseErr);
-    return err(
-      new PentestError(
-        `Preflight saved an authenticated session to ${stateFile}, but the file is not valid JSON: ${detail}`,
-        'validation',
-        true,
-        { stateFile, parseError: detail },
-        ErrorCode.AGENT_EXECUTION_FAILED,
-      ),
-    );
-  }
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) return fail('Preflight session state must be a regular file.');
+    if (metadata.size > 1_000_000) return fail('Preflight session state exceeds the 1 MB safety limit.');
+    if (process.platform !== 'win32') await handle.chmod(0o600);
 
-  const cookies = storageEntries(parsed, 'cookies');
-  const origins = storageEntries(parsed, 'origins');
-  if (!cookies || !origins) {
-    return err(
-      new PentestError(
-        `Preflight saved an authenticated session to ${stateFile}, but it is not a storage state — cookies and origins arrays are missing.`,
-        'validation',
-        true,
-        { stateFile, hasCookies: !!cookies, hasOrigins: !!origins },
-        ErrorCode.AGENT_EXECUTION_FAILED,
-      ),
-    );
-  }
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let position = 0;
+    while (totalBytes <= 1_000_000) {
+      const buffer = Buffer.alloc(Math.min(64_000, 1_000_001 - totalBytes));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      totalBytes += bytesRead;
+      position += bytesRead;
+      if (totalBytes > 1_000_000) return fail('Preflight session state exceeds the 1 MB safety limit.');
+      chunks.push(buffer.subarray(0, bytesRead));
+    }
 
-  logger.info('Preflight authenticated session saved', {
-    stateFile,
-    cookieCount: cookies.length,
-    originCount: origins.length,
-  });
-  return ok(undefined);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      return fail('Preflight saved an authenticated session file that is not valid JSON.');
+    }
+
+    const cookies = storageEntries(parsed, 'cookies');
+    const origins = storageEntries(parsed, 'origins');
+    if (!cookies || !origins) {
+      return fail('Preflight saved an authenticated session, but cookies and origins arrays are missing.');
+    }
+
+    logger.info('Preflight authenticated session saved', {
+      stateFile,
+      cookieCount: cookies.length,
+      originCount: origins.length,
+    });
+    return ok(undefined);
+  } finally {
+    await handle.close();
+  }
 }
 
 function storageEntries(parsed: unknown, key: 'cookies' | 'origins'): unknown[] | null {
