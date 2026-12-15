@@ -35,9 +35,25 @@ export interface SafeDifferentialAuthorizationCheck {
   readonly otherDeniedStatusCodes?: readonly number[];
 }
 
+export interface SafeAutomaticAuthorizationDiscovery {
+  readonly id: string;
+  /** GET collection URL containing only records created for the owner test account. */
+  readonly collectionUrl: string;
+  readonly ownerContext: string;
+  readonly otherContext: string;
+  /** JSON Pointer to the collection array (use an empty string when the body is an array). */
+  readonly recordsPointer: string;
+  /** Simple property name containing each record identifier. */
+  readonly idField: string;
+  /** Same-origin read endpoint template with exactly one {id} placeholder. */
+  readonly itemUrlTemplate: string;
+  readonly maxRecords?: number;
+}
+
 export interface SafeTransactionSuite {
   readonly scenarios: readonly SafeTransactionScenario[];
   readonly authorizationChecks?: readonly SafeDifferentialAuthorizationCheck[];
+  readonly authorizationDiscoveries?: readonly SafeAutomaticAuthorizationDiscovery[];
   readonly contexts?: Readonly<Record<string, SafeTransactionAuthContext>>;
 }
 
@@ -66,12 +82,23 @@ export interface SafeDifferentialAuthorizationResult {
   readonly otherErrorCode?: string;
 }
 
+export interface SafeAutomaticAuthorizationDiscoveryResult {
+  readonly id: string;
+  readonly collectionUrl: string;
+  readonly status: 'passed' | 'needs-review';
+  readonly recordsDiscovered: number;
+  readonly recordsTested: number;
+  readonly otherIdentityAccessible: number;
+  readonly errorCode?: string;
+}
+
 export interface SafeTransactionSuiteResult {
   readonly startedAt: string;
   readonly durationMs: number;
   readonly status: 'passed' | 'needs-review';
   readonly scenarios: readonly SafeTransactionScenarioResult[];
   readonly authorizationChecks: readonly SafeDifferentialAuthorizationResult[];
+  readonly authorizationDiscoveries: readonly SafeAutomaticAuthorizationDiscoveryResult[];
 }
 
 export interface SafeTransactionOptions {
@@ -85,6 +112,8 @@ export interface SafeTransactionOptions {
 const MAX_SCENARIOS = 20;
 const MAX_STEPS = 100;
 const MAX_AUTHORIZATION_CHECKS = 50;
+const MAX_AUTHORIZATION_DISCOVERIES = 20;
+const MAX_RECORDS_PER_DISCOVERY = 20;
 const MAX_DURATION_MS = 120_000;
 
 function validIdentifier(value: string): boolean {
@@ -92,10 +121,13 @@ function validIdentifier(value: string): boolean {
 }
 
 function validateSuite(suite: SafeTransactionSuite): void {
+  if (!suite || typeof suite !== 'object' || Array.isArray(suite)) throw new Error('Transaction suite must be a JSON object.');
   const authorizationChecks = suite.authorizationChecks ?? [];
+  const authorizationDiscoveries = suite.authorizationDiscoveries ?? [];
   if (!Array.isArray(suite.scenarios) || suite.scenarios.length > MAX_SCENARIOS ||
       !Array.isArray(authorizationChecks) || authorizationChecks.length > MAX_AUTHORIZATION_CHECKS ||
-      (suite.scenarios.length === 0 && authorizationChecks.length === 0)) {
+      !Array.isArray(authorizationDiscoveries) || authorizationDiscoveries.length > MAX_AUTHORIZATION_DISCOVERIES ||
+      (suite.scenarios.length === 0 && authorizationChecks.length === 0 && authorizationDiscoveries.length === 0)) {
     throw new Error('Transaction suite must contain 1 to 20 scenarios or authorization checks within configured limits.');
   }
   const contextEntries = Object.entries(suite.contexts ?? {});
@@ -114,6 +146,23 @@ function validateSuite(suite: SafeTransactionSuite): void {
       throw new Error('Transaction suite contains an invalid differential authorization check.');
     }
     checkIds.add(check.id);
+  }
+  const discoveryIds = new Set<string>();
+  for (const discovery of authorizationDiscoveries) {
+    if (!discovery || typeof discovery !== 'object' || typeof discovery.id !== 'string' || !validIdentifier(discovery.id) || discoveryIds.has(discovery.id) ||
+        typeof discovery.collectionUrl !== 'string' || discovery.collectionUrl.length === 0 || discovery.collectionUrl.length > 4096 ||
+        typeof discovery.ownerContext !== 'string' || typeof discovery.otherContext !== 'string' ||
+        !validIdentifier(discovery.ownerContext) || !validIdentifier(discovery.otherContext) ||
+        discovery.ownerContext === discovery.otherContext || !contextNames.has(discovery.ownerContext) || !contextNames.has(discovery.otherContext) ||
+        typeof discovery.recordsPointer !== 'string' || discovery.recordsPointer.length > 512 ||
+        (discovery.recordsPointer !== '' && !discovery.recordsPointer.startsWith('/')) ||
+        typeof discovery.idField !== 'string' || !/^[a-z0-9_.-]{1,80}$/iu.test(discovery.idField) ||
+        typeof discovery.itemUrlTemplate !== 'string' || discovery.itemUrlTemplate.length > 4096 ||
+        (discovery.itemUrlTemplate.match(/\\{id\\}/gu)?.length ?? 0) !== 1 ||
+        (discovery.maxRecords !== undefined && (!Number.isInteger(discovery.maxRecords) || discovery.maxRecords < 1 || discovery.maxRecords > MAX_RECORDS_PER_DISCOVERY))) {
+      throw new Error('Transaction suite contains an invalid automatic authorization discovery.');
+    }
+    discoveryIds.add(discovery.id);
   }
   let stepCount = 0;
   const scenarioIds = new Set<string>();
@@ -187,6 +236,7 @@ export async function runSafeTransactionSuite(
   const startedAt = new Date(started).toISOString();
   const scenarioResults: SafeTransactionScenarioResult[] = [];
   const authorizationResults: SafeDifferentialAuthorizationResult[] = [];
+  const authorizationDiscoveryResults: SafeAutomaticAuthorizationDiscoveryResult[] = [];
   for (const scenario of suite.scenarios) {
     const stepResults: SafeTransactionStepResult[] = [];
     let scenarioPassed = true;
@@ -276,6 +326,113 @@ export async function runSafeTransactionSuite(
     });
   }
 
+  for (const discovery of suite.authorizationDiscoveries ?? []) {
+    const ownerContext = suite.contexts?.[discovery.ownerContext];
+    const otherContext = suite.contexts?.[discovery.otherContext];
+    let collectionUrl: URL;
+    try { collectionUrl = new URL(discovery.collectionUrl); } catch {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(discovery.collectionUrl), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'RECORD_DISCOVERY_FAILED' });
+      continue;
+    }
+    if (!ownerContext || !otherContext || ownerContext.origin !== collectionUrl.origin || otherContext.origin !== collectionUrl.origin ||
+        (collectionUrl.protocol !== 'https:' && collectionUrl.protocol !== 'http:') || collectionUrl.username || collectionUrl.password ||
+        isPotentiallyStateChangingUrl(collectionUrl) || !validateTargetUrl(collectionUrl.href, scope).allowed) {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(discovery.collectionUrl), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'UNSAFE_RECORD_DISCOVERY_URL' });
+      continue;
+    }
+    const maxRecords = discovery.maxRecords ?? 10;
+    const remainingForCollection = maxDurationMs - (Date.now() - started);
+    if (remainingForCollection <= 0 || options.signal?.aborted) {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: options.signal?.aborted ? 'CANCELLED' : 'TOTAL_BUDGET_EXCEEDED' });
+      break;
+    }
+    let collectionBody: unknown;
+    try {
+      const response = await request(collectionUrl.href, scope, {
+        method: 'GET', timeoutMs: Math.min(timeoutMs, remainingForCollection), minRequestIntervalMs,
+        maxResponseBytes: Math.min(maxResponseBytes, 1_000_000),
+        ...(options.signal !== undefined && { signal: options.signal }),
+        ...(ownerContext.headers !== undefined && { headers: ownerContext.headers }),
+        ...(ownerContext.cookies !== undefined && { cookies: ownerContext.cookies }),
+      });
+      if (response.statusCode < 200 || response.statusCode >= 300) throw new Error('collection status');
+      collectionBody = JSON.parse(response.body.toString('utf8')) as unknown;
+    } catch {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: options.signal?.aborted ? 'CANCELLED' : 'RECORD_DISCOVERY_FAILED' });
+      continue;
+    }
+    let collection: unknown = collectionBody;
+    try {
+      for (const segment of discovery.recordsPointer === '' ? [] : discovery.recordsPointer.slice(1).split('/')) {
+        const key = segment.replace(/~1/gu, '/').replace(/~0/gu, '~');
+        if (Array.isArray(collection) && /^\\d+$/u.test(key)) collection = collection[Number(key)];
+        else if (collection !== null && typeof collection === 'object') collection = (collection as Record<string, unknown>)[key];
+        else throw new Error('pointer');
+      }
+    } catch {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'RECORD_DISCOVERY_FAILED' });
+      continue;
+    }
+    if (!Array.isArray(collection)) {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'RECORD_DISCOVERY_FAILED' });
+      continue;
+    }
+    const identifiers = [...new Set(collection.flatMap((record: unknown) => {
+      if (record === null || typeof record !== 'object' || Array.isArray(record)) return [];
+      const value = (record as Record<string, unknown>)[discovery.idField];
+      if (typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\\u0000-\\u001f\\u007f]/u.test(value)) return [value];
+      if (typeof value === 'number' && Number.isSafeInteger(value)) return [String(value)];
+      return [];
+    }))].slice(0, maxRecords);
+    const itemUrlTemplate = discovery.itemUrlTemplate.replace('{id}', 'shannon-record-id');
+    let templateUrl: URL;
+    try { templateUrl = new URL(itemUrlTemplate); } catch {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: identifiers.length, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'INVALID_ITEM_URL_TEMPLATE' });
+      continue;
+    }
+    if (templateUrl.origin !== collectionUrl.origin || !validateTargetUrl(templateUrl.href, scope).allowed || isPotentiallyStateChangingUrl(templateUrl)) {
+      authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: identifiers.length, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'UNSAFE_ITEM_URL_TEMPLATE' });
+      continue;
+    }
+    let recordsTested = 0;
+    let otherIdentityAccessible = 0;
+    let reviewNeeded = identifiers.length === 0;
+    let errorCode: string | undefined = identifiers.length === 0 ? 'NO_TEST_RECORDS_DISCOVERED' : undefined;
+    for (const identifier of identifiers) {
+      const remaining = maxDurationMs - (Date.now() - started);
+      if (remaining <= 0 || options.signal?.aborted) { reviewNeeded = true; errorCode = options.signal?.aborted ? 'CANCELLED' : 'TOTAL_BUDGET_EXCEEDED'; break; }
+      const itemUrl = new URL(discovery.itemUrlTemplate.replace('{id}', encodeURIComponent(identifier)));
+      if (itemUrl.origin !== collectionUrl.origin || !validateTargetUrl(itemUrl.href, scope).allowed || isPotentiallyStateChangingUrl(itemUrl)) { reviewNeeded = true; errorCode = 'UNSAFE_ITEM_URL'; continue; }
+      const fetchStatus = async (context: SafeTransactionAuthContext): Promise<number | undefined> => {
+        const requestRemaining = maxDurationMs - (Date.now() - started);
+        if (requestRemaining <= 0 || options.signal?.aborted) return undefined;
+        try {
+          const response = await request(itemUrl.href, scope, {
+            method: 'GET', timeoutMs: Math.min(timeoutMs, requestRemaining), minRequestIntervalMs,
+            maxResponseBytes: Math.min(maxResponseBytes, 64_000),
+            ...(options.signal !== undefined && { signal: options.signal }),
+            ...(context.headers !== undefined && { headers: context.headers }),
+            ...(context.cookies !== undefined && { cookies: context.cookies }),
+          });
+          return response.statusCode;
+        } catch { return undefined; }
+      };
+      const ownerStatus = await fetchStatus(ownerContext!);
+      if (ownerStatus === undefined || ownerStatus < 200 || ownerStatus >= 300) { reviewNeeded = true; errorCode ??= 'OWNER_RECORD_CHECK_FAILED'; continue; }
+      const otherStatus = await fetchStatus(otherContext!);
+      recordsTested++;
+      if (otherStatus === undefined) { reviewNeeded = true; errorCode ??= 'SECOND_IDENTITY_CHECK_FAILED'; continue; }
+      if (![401, 403, 404].includes(otherStatus)) { otherIdentityAccessible++; reviewNeeded = true; }
+    }
+    if (recordsTested === 0 || reviewNeeded) errorCode ??= 'AUTHORIZATION_CHECK_NEEDS_REVIEW';
+    authorizationDiscoveryResults.push({
+      id: discovery.id, collectionUrl: redactUrl(collectionUrl.href),
+      status: reviewNeeded ? 'needs-review' : 'passed',
+      recordsDiscovered: identifiers.length, recordsTested, otherIdentityAccessible,
+      ...(errorCode !== undefined && { errorCode }),
+    });
+  }
+
   for (const check of suite.authorizationChecks ?? []) {
     const method = check.method ?? 'GET';
     let checkUrl: URL;
@@ -332,8 +489,9 @@ export async function runSafeTransactionSuite(
   return {
     startedAt,
     durationMs: Date.now() - started,
-    status: scenarioResults.every(scenario => scenario.status === 'passed') && authorizationResults.every(check => check.status === 'passed') ? 'passed' : 'needs-review',
+    status: scenarioResults.every(scenario => scenario.status === 'passed') && authorizationResults.every(check => check.status === 'passed') && authorizationDiscoveryResults.every(check => check.status === 'passed') ? 'passed' : 'needs-review',
     scenarios: scenarioResults,
     authorizationChecks: authorizationResults,
+    authorizationDiscoveries: authorizationDiscoveryResults,
   };
 }
