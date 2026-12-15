@@ -130,12 +130,35 @@ function fingerprint(target: string, ruleId: string, url: string): string {
   return createHash('sha256').update([target, ruleId, canonicalUrl.toString()].join('\u0000')).digest('hex');
 }
 
+async function hasSafeDirectoryPath(directoryPath: string, allowMissing: boolean): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      let info;
+      try {
+        info = await lstat(current);
+      } catch (error) {
+        if (allowMissing && isRecord(error) && error.code === 'ENOENT') return true;
+        return false;
+      }
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readStore(storePath: string): Promise<FindingStore> {
   let handle: Awaited<ReturnType<typeof open>>;
   try {
-    const parentMetadata = await lstat(path.dirname(storePath));
-    if (parentMetadata.isSymbolicLink() || !parentMetadata.isDirectory()) {
-      throw new FindingStoreError('Finding store parent path must be a real directory.');
+    if (!await hasSafeDirectoryPath(path.dirname(storePath), true)) {
+      throw new FindingStoreError('Finding store parent path must contain only real directories.');
     }
     if (process.platform === 'win32') {
       const linkInfo = await lstat(storePath);
@@ -199,10 +222,12 @@ async function writeStore(storePath: string, store: FindingStore): Promise<void>
   }
   const directory = path.dirname(storePath);
   const fileName = path.basename(storePath);
+  if (!await hasSafeDirectoryPath(directory, true)) {
+    throw new FindingStoreError('Finding store parent path must contain only real directories.');
+  }
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const directoryMetadata = await lstat(directory);
-  if (directoryMetadata.isSymbolicLink() || !directoryMetadata.isDirectory()) {
-    throw new FindingStoreError('Finding store parent path must be a real directory.');
+  if (!await hasSafeDirectoryPath(directory, false)) {
+    throw new FindingStoreError('Finding store parent path must contain only real directories.');
   }
   try {
     const existing = await lstat(storePath);
