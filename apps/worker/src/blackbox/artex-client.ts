@@ -144,6 +144,10 @@ export async function createArtexCoverageTask(
     token = loginPayload.token;
   }
 
+  if (token.length > 8192 || /[\\r\\n\\u0000]/u.test(token)) {
+    throw new Error('ARTEX session token is invalid or exceeds the 8 KB safety limit.');
+  }
+
   const authHeaders = {
     authorization: `Bearer ${token}`,
     'content-type': 'application/json',
