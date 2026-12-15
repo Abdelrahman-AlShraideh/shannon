@@ -106,7 +106,7 @@ function validatePolicy(scope: BlackboxScope): boolean {
     (host) => normalizeHost(host) === null
   )) return false;
 
-  if ((scope.excludedPaths ?? []).some(
+  if ([...(scope.excludedPaths ?? []), ...(scope.allowedPaths ?? [])].some(
     (path) => !path.startsWith('/') || path.includes('\\')
   )) return false;
 
