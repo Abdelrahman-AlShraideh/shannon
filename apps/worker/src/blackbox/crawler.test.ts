@@ -219,7 +219,7 @@ describe('Scope-aware crawler', () => {
     assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
   it('inventories same-origin OpenAPI paths without requesting discovered operations', async () => {
-    const requested: Array<{ url: string; method: string }> = [];
+    const requested: Array<{ url: string; method: string; maxResponseBytes: number }> = [];
     const spec = {
       openapi: '3.1.0',
       paths: {
@@ -234,7 +234,7 @@ describe('Scope-aware crawler', () => {
       },
     };
     const request: SafeRequest = async (url, _scope, options) => {
-      requested.push({ url, method: options?.method ?? 'GET' });
+      requested.push({ url, method: options?.method ?? 'GET', maxResponseBytes: options?.maxResponseBytes ?? 0 });
       if (url.endsWith('/')) return htmlResponse(url, '<html><body>API</body></html>');
       if (url.endsWith('/openapi.json')) {
         return {
@@ -268,6 +268,7 @@ describe('Scope-aware crawler', () => {
     assert.equal(requested.length, 6);
     assert.ok(requested.every(item => item.method === 'GET'));
     assert.ok(!requested.some(item => item.url.includes('/api/users')));
+    assert.ok(requested.filter(item => !item.url.endsWith('/')).every(item => item.maxResponseBytes === 512_000));
   });
 
   it('discovers bounded same-origin OpenAPI references without invoking documented methods', async () => {
