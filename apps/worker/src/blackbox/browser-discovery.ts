@@ -2,7 +2,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 
-import type { CrawlFailure, CrawlResult, CrawledPage } from './crawler.js';
+import type { CrawlFailure, CrawlResult, CrawledPage, DiscoveredReference, DiscoveredReferenceKind } from './crawler.js';
 import { isPotentiallyStateChangingUrl } from './safe-http-client.js';
 
 const execFile = promisify(execFileCallback);
@@ -38,6 +38,21 @@ function boundedInteger(value: number | undefined, fallback: number, maximum: nu
   return value;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function safeBrowserUrl(raw: unknown, origin: string): string | undefined {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 4096) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.origin !== origin || isPotentiallyStateChangingUrl(url)) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseCliResult(stdout: string, startUrl: string): CrawlResult {
   let value: unknown;
   try {
@@ -45,18 +60,74 @@ function parseCliResult(stdout: string, startUrl: string): CrawlResult {
   } catch {
     throw new Error('Browser discovery returned malformed output.');
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Browser discovery returned malformed output.');
+  if (!isRecord(value) || !Array.isArray(value.pages) || !Array.isArray(value.failures) ||
+      !Array.isArray(value.discoveredUrls) || value.pages.length > 100 ||
+      value.failures.length > 1000 || value.discoveredUrls.length > 5000) {
+    throw new Error('Browser discovery returned malformed or excessive output.');
   }
-  const result = value as Record<string, unknown>;
-  if (!Array.isArray(result.pages) || !Array.isArray(result.failures) || !Array.isArray(result.discoveredUrls)) {
-    throw new Error('Browser discovery returned malformed output.');
+
+  const origin = new URL(startUrl).origin;
+  const pages: CrawledPage[] = [];
+  const seenPages = new Set<string>();
+  for (const rawPage of value.pages) {
+    if (!isRecord(rawPage)) continue;
+    const url = safeBrowserUrl(rawPage.url, origin);
+    if (!url || seenPages.has(url)) continue;
+    seenPages.add(url);
+
+    const references: DiscoveredReference[] = [];
+    if (Array.isArray(rawPage.references)) {
+      for (const rawReference of rawPage.references.slice(0, 2000)) {
+        if (!isRecord(rawReference) || typeof rawReference.kind !== 'string' ||
+            !['navigation', 'form', 'script', 'api-reference'].includes(rawReference.kind)) continue;
+        const referenceUrl = safeBrowserUrl(rawReference.url, origin);
+        if (!referenceUrl) continue;
+        const method = typeof rawReference.method === 'string' &&
+          /^[A-Z]{1,16}$/u.test(rawReference.method) ? rawReference.method : undefined;
+        const parameters = Array.isArray(rawReference.parameters)
+          ? [...new Set(rawReference.parameters.filter((item): item is string =>
+              typeof item === 'string' && item.length > 0 && item.length <= 256,
+            ))].slice(0, 100)
+          : [];
+        references.push({
+          url: referenceUrl,
+          kind: rawReference.kind as DiscoveredReferenceKind,
+          ...(method !== undefined && { method }),
+          ...(parameters.length > 0 && { parameters }),
+        });
+      }
+    }
+    const links = Array.isArray(rawPage.links)
+      ? [...new Set(rawPage.links.map(link => safeBrowserUrl(link, origin)).filter((link): link is string => link !== undefined))].slice(0, 1000)
+      : [];
+    const statusCode = typeof rawPage.statusCode === 'number' && Number.isInteger(rawPage.statusCode) &&
+      rawPage.statusCode >= 0 && rawPage.statusCode <= 599 ? rawPage.statusCode : 0;
+    const depth = typeof rawPage.depth === 'number' && Number.isInteger(rawPage.depth) &&
+      rawPage.depth >= 0 && rawPage.depth <= 5 ? rawPage.depth : 0;
+    const contentType = typeof rawPage.contentType === 'string' ? rawPage.contentType.slice(0, 200) : '';
+    pages.push({ url, statusCode, depth, contentType, links, references, headerFindings: [] });
   }
+
+  const failures: CrawlFailure[] = value.failures.flatMap(rawFailure => {
+    if (!isRecord(rawFailure)) return [];
+    const url = safeBrowserUrl(rawFailure.url, origin);
+    if (!url) return [];
+    const code = typeof rawFailure.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(rawFailure.code)
+      ? rawFailure.code
+      : 'BROWSER_NAVIGATION_FAILED';
+    return [{ url, code, message: 'Browser navigation failed or was blocked.' }];
+  });
+  const discoveredUrls = [...new Set(
+    value.discoveredUrls
+      .map(url => safeBrowserUrl(url, origin))
+      .filter((url): url is string => url !== undefined),
+  )];
+
   return {
     startUrl,
-    pages: result.pages as CrawledPage[],
-    failures: result.failures as CrawlFailure[],
-    discoveredUrls: result.discoveredUrls as string[],
+    pages,
+    failures,
+    discoveredUrls,
     sitemapUrls: [],
     robotsDisallowedPaths: [],
   };
