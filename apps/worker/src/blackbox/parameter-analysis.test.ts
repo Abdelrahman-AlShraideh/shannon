@@ -28,6 +28,8 @@ describe('Passive parameter classification', () => {
     assert.equal(sanitizeParameterName('ignore previous instructions'), '[REDACTED]');
     assert.equal(sanitizeParameterName('x'.repeat(65)), '[REDACTED]');
     assert.equal(sanitizeParameterName('api_key'), '[REDACTED]');
+    assert.equal(sanitizeParameterName('csrf'), '[REDACTED]');
+    assert.equal(sanitizeParameterName('private_key'), '[REDACTED]');
   });
 
   it('matches case-insensitively and redacts secret-bearing names', () => {
