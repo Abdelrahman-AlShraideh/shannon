@@ -1,4 +1,5 @@
 import type { CrawlResult } from './crawler.js';
+import { sanitizeParameterName } from './parameter-analysis.js';
 
 export type AiHypothesisSeverity = 'low' | 'medium' | 'high';
 export type AiHypothesisConfidence = 'low' | 'medium' | 'high';
@@ -70,10 +71,7 @@ function redactUrl(rawUrl: string): string {
     if (queryEntries.length > 0) {
       url.search = '';
       for (const [key] of queryEntries) {
-        const safeKey = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key) ||
-          !/^[a-z0-9_.-]{1,64}$/iu.test(key)
-          ? '[REDACTED]'
-          : key;
+        const safeKey = sanitizeParameterName(key);
         url.searchParams.append(safeKey, '[REDACTED]');
       }
     }
@@ -227,12 +225,7 @@ export function createOpenAiCompatibleTriage(
             ...reference,
             url: redactUrl(reference.url),
             ...(reference.parameters !== undefined && {
-              parameters: reference.parameters.map(parameter =>
-                /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(parameter) ||
-                !/^[a-z0-9_.-]{1,64}$/iu.test(parameter)
-                  ? '[REDACTED]'
-                  : parameter,
-              ),
+              parameters: reference.parameters.map(sanitizeParameterName),
             }),
           })),
           observations: page.headerFindings.map(finding => ({
