@@ -9,6 +9,7 @@ import { discoverWithPlaywright } from './browser-discovery.js';
 import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
+import { createBlackboxReport, renderMarkdownReport, renderSarifReport } from './report.js';
 import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import { createOpenAiCompatibleTriage } from './ai-triage.js';
 import { createArtexCoverageTask } from './artex-client.js';
@@ -516,10 +517,21 @@ async function main(): Promise<void> {
         maxResponseBytes: Math.min(options.maxResponseBytes, 256_000),
       });
 
+  const completeReport = createBlackboxReport(
+    result.crawl,
+    result.report.generatedAt,
+    result.aiTriage,
+    result.aiTriageError,
+    localStorageInventory,
+    transactionResults,
+  );
+  const completeMarkdown = renderMarkdownReport(completeReport);
+  const completeSarif = renderSarifReport(completeReport);
+
   await Promise.all([
-    writeAtomicPrivateFile(path.join(options.outputPath, 'report.json'), JSON.stringify(result.report, null, 2) + '\n'),
-    writeAtomicPrivateFile(path.join(options.outputPath, 'report.md'), result.markdown),
-    writeAtomicPrivateFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(result.sarif, null, 2) + '\n'),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.json'), JSON.stringify(completeReport, null, 2) + '\n'),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.md'), completeMarkdown),
+    writeAtomicPrivateFile(path.join(options.outputPath, 'report.sarif'), JSON.stringify(completeSarif, null, 2) + '\n'),
   ]);
 
   if (transactionResults !== undefined) {
@@ -540,7 +552,7 @@ async function main(): Promise<void> {
       }, {
         targetUrl: scopeDecision.normalizedUrl,
         scope,
-        report: result.report,
+        report: completeReport,
         timeoutSeconds: options.artexTimeoutSeconds,
       });
       process.stdout.write(`ARTEX task created: #${artexResult.taskId} (scope ${artexResult.scopeKind} ${artexResult.targetHost}, operator-approved row #${artexResult.scopeId}).\n`);
@@ -552,7 +564,7 @@ async function main(): Promise<void> {
   }
 
   try {
-    const sync = await syncFindingStore(options.findingsStorePath, result.report);
+    const sync = await syncFindingStore(options.findingsStorePath, completeReport);
     process.stdout.write(`Finding store: ${options.findingsStorePath} (added ${sync.added}, refreshed ${sync.refreshed}, retained ${sync.retained}).\n`);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown finding-store error.';
