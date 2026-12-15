@@ -218,6 +218,23 @@ describe('Scope-aware crawler', () => {
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
     assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
+  it('does not start a request when the crawl has already been cancelled', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('caller cancelled'));
+    let calls = 0;
+    const request: SafeRequest = async url => {
+      calls++;
+      return htmlResponse(url, '<html></html>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      signal: controller.signal,
+    }, request);
+
+    assert.equal(calls, 0);
+    assert.ok(result.failures.some(failure => failure.message === 'Crawl was cancelled by the caller.'));
+  });
+
   it('enforces one total time budget across sequential page requests', async () => {
     let calls = 0;
     const request: SafeRequest = async url => {
