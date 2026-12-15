@@ -86,7 +86,7 @@ async function runCodexPrompt(
       'features.web_search=false',
       '-c',
       'features.apps=false',
-      ...(options.model !== undefined && ['--model', options.model]),
+      ...(options.model !== undefined ? ['--model', options.model] : []),
       '-',
     ];
     const child = spawn(options.executable, args, {
@@ -135,6 +135,7 @@ async function runCodexPrompt(
         }
         chunks.push(buffer);
       });
+      child.stdin.on('error', () => finish(new Error('Codex CLI prompt could not be sent.')));
       child.on('error', () => finish(new Error('Codex CLI could not be started.')));
       child.on('close', code => {
         if (code !== 0) {
@@ -219,7 +220,7 @@ export function createCodexCliFetch(
         timeoutMs,
         maxOutputBytes,
         ...(options.model !== undefined && { model: options.model }),
-        ...(init.signal instanceof AbortSignal && { signal: init.signal }),
+        ...(init.signal !== undefined && { signal: init.signal }),
       });
       return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
         status: 200,
