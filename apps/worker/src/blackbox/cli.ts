@@ -13,6 +13,7 @@ import { createOpenAiCompatibleTriage } from './ai-triage.js';
 import { createArtexCoverageTask } from './artex-client.js';
 import { loadFindingStore, setFindingDisposition, syncFindingStore, type FindingDisposition } from './findings-store.js';
 import { runSafeTransactionSuite, type SafeTransactionSuite } from './transaction-tests.js';
+import { createOpenAiCompatibleSecurityAgent } from './security-agent.js';
 
 interface CliOptions {
   readonly url: string;
@@ -27,6 +28,7 @@ interface CliOptions {
   readonly probeOptions: boolean;
   readonly probeReflections: boolean;
   readonly aiTriage: boolean;
+  readonly aiAgent: boolean;
   readonly discoverSitemaps: boolean;
   readonly discoverScripts: boolean;
   readonly discoverOpenApi: boolean;
@@ -167,6 +169,7 @@ Options:
   --discover-scripts           Fetch up to 10 same-origin JS assets (256 KB each) for static API discovery
   --discover-openapi           Read up to 5 same-origin OpenAPI JSON documents (512 KB each) for endpoint inventory
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
+  --ai-agent                   Let an AI planner select bounded safe checks, then triage their evidence
   --artex-submit               Submit results to ARTEX for active coverage-mode testing
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
   --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
@@ -210,6 +213,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let probeOptions = false;
   let probeReflections = false;
   let aiTriage = false;
+  let aiAgent = false;
   let discoverSitemaps = false;
   let discoverScripts = false;
   let discoverOpenApi = false;
@@ -219,7 +223,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-duration-ms', '--min-request-interval-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
+  const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--ai-triage', '--ai-agent', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -235,6 +239,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       } else if (flag === '--ai-triage') {
         if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
         aiTriage = true;
+      } else if (flag === '--ai-agent') {
+        if (aiAgent) throw new Error('Option --ai-agent was supplied more than once');
+        aiAgent = true;
       } else if (flag === '--discover-sitemaps') {
         if (discoverSitemaps) throw new Error('Option --discover-sitemaps was supplied more than once');
         discoverSitemaps = true;
@@ -311,6 +318,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     probeOptions,
     probeReflections,
     aiTriage,
+    aiAgent,
     discoverSitemaps,
     discoverScripts,
     discoverOpenApi,
@@ -428,13 +436,20 @@ async function main(): Promise<void> {
     throw new Error('Report output path must contain only real directories.');
   }
   if (process.platform !== 'win32') await chmod(options.outputPath, 0o700);
-  const aiTriageProvider = options.aiTriage
+  const aiTriageProvider = options.aiTriage || options.aiAgent
     ? createOpenAiCompatibleTriage({
         apiKey: process.env.OPENAI_API_KEY ?? '',
         model: process.env.OPENAI_MODEL ?? '',
         ...(process.env.OPENAI_BASE_URL !== undefined && {
           baseUrl: process.env.OPENAI_BASE_URL,
         }),
+      })
+    : undefined;
+  const securityAgent = options.aiAgent
+    ? createOpenAiCompatibleSecurityAgent({
+        apiKey: process.env.OPENAI_API_KEY ?? '',
+        model: process.env.OPENAI_MODEL ?? '',
+        ...(process.env.OPENAI_BASE_URL !== undefined && { baseUrl: process.env.OPENAI_BASE_URL }),
       })
     : undefined;
   const result = await runBlackboxAssessment(options.url, scope, {
@@ -446,6 +461,7 @@ async function main(): Promise<void> {
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
     probeReflections: options.probeReflections,
+    ...(securityAgent !== undefined && { agent: securityAgent }),
     discoverSitemaps: options.discoverSitemaps,
     discoverScripts: options.discoverScripts,
     discoverOpenApi: options.discoverOpenApi,
