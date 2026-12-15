@@ -174,4 +174,50 @@ describe('Safe transaction test engine', () => {
       /1 to 20/,
     );
   });
+  it('discovers only owner test records and compares access under a second test identity without retaining identifiers', async () => {
+    const calls: Array<{ url: string; authorization: string | undefined }> = [];
+    const request: SafeRequest = async (url, _scope, options = {}) => {
+      calls.push({ url, authorization: options.headers?.authorization });
+      const statusCode = calls.length === 1 ? 200 : calls.length === 2 ? 200 : 200;
+      const body = calls.length === 1
+        ? Buffer.from(JSON.stringify({ items: [{ id: 'private-record-alpha' }, { id: 'private-record-beta' }] }))
+        : Buffer.alloc(0);
+      return { url, statusCode, headers: {}, body, redirects: 0 };
+    };
+
+    const result = await runSafeTransactionSuite({
+      scenarios: [],
+      contexts: {
+        owner: { origin: 'https://example.com', headers: { authorization: 'Bearer owner-test-token' } },
+        other: { origin: 'https://example.com', headers: { authorization: 'Bearer other-test-token' } },
+      },
+      authorizationDiscoveries: [{
+        id: 'owned-records',
+        collectionUrl: 'https://example.com/api/records',
+        ownerContext: 'owner',
+        otherContext: 'other',
+        recordsPointer: '/items',
+        idField: 'id',
+        itemUrlTemplate: 'https://example.com/api/records/{id}',
+        maxRecords: 1,
+      }],
+    }, scope, { minRequestIntervalMs: 0 }, request);
+
+    assert.deepEqual(calls.map(call => call.authorization), [
+      'Bearer owner-test-token',
+      'Bearer owner-test-token',
+      'Bearer other-test-token',
+    ]);
+    assert.equal(calls.length, 3);
+    assert.equal(result.authorizationDiscoveries[0]?.recordsDiscovered, 1);
+    assert.equal(result.authorizationDiscoveries[0]?.recordsTested, 1);
+    assert.equal(result.authorizationDiscoveries[0]?.otherIdentityAccessible, 1);
+    assert.equal(result.authorizationDiscoveries[0]?.status, 'needs-review');
+    const serialized = JSON.stringify(result);
+    assert.ok(!serialized.includes('private-record-alpha'));
+    assert.ok(!serialized.includes('private-record-beta'));
+    assert.ok(!serialized.includes('owner-test-token'));
+    assert.ok(!serialized.includes('other-test-token'));
+  });
+
 });
