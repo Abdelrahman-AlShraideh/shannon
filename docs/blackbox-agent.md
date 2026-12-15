@@ -157,7 +157,7 @@ The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1
 
 ## Validation
 
-The blackbox test workflow builds the worker, runs the compiled `node:test` suites under `apps/worker/src/blackbox`, and runs the worker TypeScript check.
+The blackbox safety workflow builds the worker, runs the compiled Blackbox, authentication-state, and Temporal authorization `node:test` suites, smoke-tests both CLI and Temporal authorization gates, and runs the worker TypeScript check. The standalone `pnpm test:blackbox` command runs the compiled Blackbox module suites.
 
 ## Run the blackbox test suite
 
