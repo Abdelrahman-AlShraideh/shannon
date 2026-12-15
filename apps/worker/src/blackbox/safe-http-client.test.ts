@@ -428,7 +428,7 @@ describe('Safe HTTP Client', () => {
     const redirectingClient = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
       captured.push({ url: target.url.toString(), cookie: headers?.cookie });
       if (captured.length === 1) {
-        return { ...response(302, '', { location: '/public' }), url: target.url.toString() };
+        return { ...response(302, '', { location: '/accounting' }), url: target.url.toString() };
       }
       return { ...response(200, 'OK'), url: target.url.toString() };
     }, resolver);
