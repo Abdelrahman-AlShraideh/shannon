@@ -132,8 +132,9 @@ function parseCliResult(stdout: string, startUrl: string, scope: BlackboxScope):
   const seenPages = new Set<string>();
   for (const rawPage of value.pages) {
     if (!isRecord(rawPage)) continue;
-    const url = safeBrowserUrl(rawPage.url, origin);\n    if (!url || !validateTargetUrl(url, scope).allowed) continue;
-    if (!url || seenPages.has(url)) continue;
+    const url = safeBrowserUrl(rawPage.url, origin);
+    if (!url || !validateTargetUrl(url, scope).allowed) continue;
+    if (seenPages.has(url)) continue;
     seenPages.add(url);
 
     const references: DiscoveredReference[] = [];
@@ -142,7 +143,7 @@ function parseCliResult(stdout: string, startUrl: string, scope: BlackboxScope):
         if (!isRecord(rawReference) || typeof rawReference.kind !== 'string' ||
             !['navigation', 'form', 'script', 'api-reference'].includes(rawReference.kind)) continue;
         const referenceUrl = safeBrowserUrl(rawReference.url, origin);
-        if (!referenceUrl) continue;
+        if (!referenceUrl || !validateTargetUrl(referenceUrl, scope).allowed) continue;
         const method = typeof rawReference.method === 'string' &&
           /^[A-Z]{1,16}$/u.test(rawReference.method) ? rawReference.method : undefined;
         const parameters = Array.isArray(rawReference.parameters)
