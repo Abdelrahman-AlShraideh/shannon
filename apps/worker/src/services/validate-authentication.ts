@@ -14,6 +14,7 @@
 
 import { constants } from 'node:fs';
 import { lstat, open, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { runPiPrompt } from '../ai/pi/pi-executor.js';
@@ -215,6 +216,8 @@ export async function validateAuthentication(
 export async function restrictSavedAuthStatePermissions(stateFile: string): Promise<boolean> {
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    const parentInfo = await lstat(path.dirname(stateFile));
+    if (parentInfo.isSymbolicLink() || !parentInfo.isDirectory()) return false;
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
       if (linkInfo.isSymbolicLink()) return false;
@@ -247,6 +250,10 @@ export async function verifySavedAuthState(stateFile: string, logger: ActivityLo
 
   let handle: Awaited<ReturnType<typeof open>>;
   try {
+    const parentInfo = await lstat(path.dirname(stateFile));
+    if (parentInfo.isSymbolicLink() || !parentInfo.isDirectory()) {
+      return fail('Preflight session-state parent must be a real directory.');
+    }
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
       if (linkInfo.isSymbolicLink()) return fail('Preflight session state must be a regular, non-symlink file.');
