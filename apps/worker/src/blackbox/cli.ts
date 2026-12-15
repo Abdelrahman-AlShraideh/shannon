@@ -25,6 +25,7 @@ interface CliOptions {
   readonly minRequestIntervalMs: number;
   readonly maxResponseBytes: number;
   readonly probeOptions: boolean;
+  readonly probeReflections: boolean;
   readonly aiTriage: boolean;
   readonly discoverSitemaps: boolean;
   readonly discoverScripts: boolean;
@@ -161,6 +162,7 @@ Options:
   --min-request-interval-ms <n> Minimum delay between network requests (default: 1000, min: 1000)
   --max-response-bytes <n>     Maximum response body bytes (default: 1000000)
   --probe-options              Send low-impact OPTIONS requests to inventory advertised methods
+  --probe-reflections          Test discovered query inputs with inert, non-executing markers
   --discover-sitemaps          Read robots.txt and in-scope sitemap URLs for extra discovery
   --discover-scripts           Fetch up to 10 same-origin JS assets (256 KB each) for static API discovery
   --discover-openapi           Read up to 5 same-origin OpenAPI JSON documents (512 KB each) for endpoint inventory
@@ -206,6 +208,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
 
   const values = new Map<string, string>();
   let probeOptions = false;
+  let probeReflections = false;
   let aiTriage = false;
   let discoverSitemaps = false;
   let discoverScripts = false;
@@ -216,7 +219,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-duration-ms', '--min-request-interval-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
+  const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--ai-triage', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -226,6 +229,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       if (flag === '--probe-options') {
         if (probeOptions) throw new Error('Option --probe-options was supplied more than once');
         probeOptions = true;
+      } else if (flag === '--probe-reflections') {
+        if (probeReflections) throw new Error('Option --probe-reflections was supplied more than once');
+        probeReflections = true;
       } else if (flag === '--ai-triage') {
         if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
         aiTriage = true;
@@ -303,6 +309,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       '--max-response-bytes',
     ),
     probeOptions,
+    probeReflections,
     aiTriage,
     discoverSitemaps,
     discoverScripts,
@@ -438,6 +445,7 @@ async function main(): Promise<void> {
     minRequestIntervalMs: options.minRequestIntervalMs,
     maxResponseBytes: options.maxResponseBytes,
     probeOptions: options.probeOptions,
+    probeReflections: options.probeReflections,
     discoverSitemaps: options.discoverSitemaps,
     discoverScripts: options.discoverScripts,
     discoverOpenApi: options.discoverOpenApi,
