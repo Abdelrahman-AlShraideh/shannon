@@ -170,7 +170,8 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
 
   for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form\s*>/giu)) {
     const tag = `<form ${match[1] ?? ''}>`;
-    const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
+    const candidateMethod = (readAttribute(tag, 'method') ?? 'GET').trim().toUpperCase();
+    const method = /^[A-Z][A-Z0-9-]{0,31}$/u.test(candidateMethod) ? candidateMethod : 'GET';
     const reference = resolveReference(
       readAttribute(tag, 'action') ?? effectiveBaseUrl,
       effectiveBaseUrl,
