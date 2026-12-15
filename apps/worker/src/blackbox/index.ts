@@ -79,6 +79,16 @@ export {
 } from './report.js';
 
 export { probeReflectedMarkup, type InputProbeOptions } from './input-probes.js';
+export {
+  createOpenAiCompatibleSecurityAgent,
+  runBlackboxSecurityAgent,
+  type AgentCheckKind,
+  type AgentCheckPlanItem,
+  type AgentCheckTarget,
+  type BlackboxSecurityAgent,
+  type OpenAiCompatibleAgentOptions,
+  type SecurityAgentRunOptions,
+} from './security-agent.js';
 
 export {
   runBlackboxAssessment,
