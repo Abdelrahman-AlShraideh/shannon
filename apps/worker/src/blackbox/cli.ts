@@ -34,12 +34,33 @@ interface CliOptions {
   readonly findingsStorePath: string;
 }
 
+async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readBoundedRegularFile(
   filePath: string,
   maxBytes: number,
   label: string,
   requirePrivatePermissions = false,
 ): Promise<string> {
+  if (!await hasRealDirectoryPath(path.dirname(filePath))) {
+    throw new Error(`${label} parent path must contain only real directories.`);
+  }
   if (process.platform === 'win32') {
     try {
       const linkInfo = await lstat(filePath);
