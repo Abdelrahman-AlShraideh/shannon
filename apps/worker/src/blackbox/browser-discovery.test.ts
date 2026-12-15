@@ -94,14 +94,20 @@ describe('Scoped Playwright browser discovery', () => {
   });
 
   it('returns generic failures without exposing CLI diagnostics', async () => {
+    const calls: string[][] = [];
     const result = await discoverWithPlaywright(
       'https://example.com/',
       '/private/state.json',
       {},
-      async () => { throw new Error('secret browser process output'); },
+      async args => {
+        calls.push([...args]);
+        if (args.includes('open')) throw new Error('secret browser process output');
+        return '';
+      },
     );
     assert.equal(result.pages.length, 0);
     assert.equal(result.failures[0]?.message, 'Browser discovery failed or exceeded its safety budget.');
     assert.doesNotMatch(JSON.stringify(result), /secret browser process output/);
+    assert.ok(calls.some(args => args.includes('close')), 'cleanup should run even if opening the browser fails');
   });
 });
