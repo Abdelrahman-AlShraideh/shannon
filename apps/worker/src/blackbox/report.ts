@@ -206,6 +206,10 @@ export function createBlackboxReport(
     ? undefined
     : {
         ...transactionTests,
+        authorizationDiscoveries: transactionTests.authorizationDiscoveries.map(discovery => ({
+          ...discovery,
+          collectionUrl: redactUrl(discovery.collectionUrl),
+        })),
         authorizationChecks: transactionTests.authorizationChecks.map(check => ({
           ...check,
           url: redactUrl(check.url),
@@ -310,6 +314,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
       `- Overall status: ${tests.status}`,
       `- Read-only scenarios: ${tests.scenarios.length}`,
       `- Differential authorization checks: ${tests.authorizationChecks.length}`,
+      `- Automatic record discovery checks: ${tests.authorizationDiscoveries.length}`,
       '',
       '> A passed authorization comparison means only that the selected status codes matched the configured expectations. A needs-review result is not proof of unauthorized data access; no response bodies are retained.',
       '',
@@ -322,6 +327,19 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `- URL: ${markdownCell(check.url)}`,
         `- Owner identity status: ${check.ownerStatusCode ?? check.ownerErrorCode ?? 'not run'}`,
         `- Second test identity status: ${check.otherStatusCode ?? check.otherErrorCode ?? 'not run'}`,
+        '',
+      );
+    }
+    for (const discovery of tests.authorizationDiscoveries) {
+      lines.push(
+        `### Automatic record check: ${markdownInline(discovery.id)}`,
+        '',
+        `- Status: ${discovery.status}`,
+        `- Owner collection: ${markdownCell(discovery.collectionUrl)}`,
+        `- Records found in test account: ${discovery.recordsDiscovered}`,
+        `- Records checked under both identities: ${discovery.recordsTested}`,
+        `- Records accessible to second identity: ${discovery.otherIdentityAccessible}`,
+        ...(discovery.errorCode !== undefined ? [`- Review code: ${markdownInline(discovery.errorCode)}`] : []),
         '',
       );
     }
