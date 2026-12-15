@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +74,34 @@ describe('Blackbox assessment CLI input safety', () => {
 
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /Headers file must be a regular, non-symlink file/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  it('rejects scope and credential files beneath symlinked parent directories', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-input-parent-link-'));
+    const realDirectory = path.join(directory, 'real');
+    const nestedDirectory = path.join(realDirectory, 'nested');
+    const linkedDirectory = path.join(directory, 'linked');
+    const realScopePath = path.join(nestedDirectory, 'scope.json');
+    const linkedScopePath = path.join(linkedDirectory, 'nested', 'scope.json');
+    try {
+      await mkdir(nestedDirectory, { recursive: true });
+      await writeFile(realScopePath, JSON.stringify({
+        allowedHosts: ['example.com'],
+        allowedPorts: [443],
+      }), { mode: 0o600 });
+      await symlink(realDirectory, linkedDirectory, 'dir');
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        '--url', 'https://example.com/',
+        '--scope', linkedScopePath,
+        '--confirm-authorized',
+      ], { encoding: 'utf8' });
+
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Scope file parent path must contain only real directories/);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
