@@ -64,6 +64,13 @@ const SENSITIVE_PATH_MARKERS = new Set([
   'refresh-token', 'session-token',
 ]);
 
+function sanitizeContentType(rawContentType: string): string {
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return /^[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+\/[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : '[REDACTED]';
+}
+
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -219,7 +226,7 @@ export function createOpenAiCompatibleTriage(
         pages: crawl.pages.map(page => ({
           url: redactUrl(page.url),
           statusCode: page.statusCode,
-          contentType: page.contentType,
+          contentType: sanitizeContentType(page.contentType),
           navigationLinks: page.links.map(redactUrl),
           references: page.references.map(reference => ({
             ...reference,
