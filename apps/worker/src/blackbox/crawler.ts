@@ -360,7 +360,7 @@ export async function crawlTarget(
       throw new Error('Crawl exceeded its total duration limit.');
     }
     const requestedTimeoutMs = requestOptions?.timeoutMs ?? limits.timeoutMs;
-    return requestWithinBudget(url, requestScope, {
+    return request(url, requestScope, {
       ...requestOptions,
       timeoutMs: Math.min(requestedTimeoutMs, remainingMs),
     });
