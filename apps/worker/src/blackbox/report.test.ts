@@ -93,6 +93,23 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /inventory only, not evidence of a vulnerability/);
   });
 
+  it('omits page titles and sanitizes response content types in persisted reports', () => {
+    const metadataCrawl: CrawlResult = {
+      ...crawl,
+      pages: [{
+        ...crawl.pages[0]!,
+        title: 'private-secret title',
+        contentType: 'text/html\\r\\nX-Secret: private-secret',
+      }],
+    };
+    const report = createBlackboxReport(metadataCrawl);
+    const serialized = JSON.stringify(report);
+
+    assert.equal(report.pages[0]?.title, undefined);
+    assert.equal(report.pages[0]?.contentType, '[REDACTED]');
+    assert.ok(!serialized.includes('private-secret'));
+  });
+
   it('fails closed for malformed URLs in persisted reports', () => {
     const malformed: CrawlResult = {
       ...crawl,
