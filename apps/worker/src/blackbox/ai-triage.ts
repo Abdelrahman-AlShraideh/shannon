@@ -66,7 +66,12 @@ const SENSITIVE_PATH_MARKERS = new Set([
 
 function sanitizeContentType(rawContentType: string): string {
   const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  return /^[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+\/[a-z0-9!#function redactUrl(rawUrl: string): string {^_.+-]+$/u.test(mediaType)
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : '[REDACTED]';
+}
+
+function redactUrl(rawUrl: string): string {^_.+-]+$/u.test(mediaType)
     ? mediaType
     : '[REDACTED]';
 }
