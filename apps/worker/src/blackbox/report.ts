@@ -3,6 +3,7 @@ import { looksSecretShaped } from '../audit/safe-fields.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
 import type { AiTriageResult } from './ai-triage.js';
 import { analyzeParameterInventory, sanitizeParameterName, type ParameterInventoryEntry } from './parameter-analysis.js';
+import type { SafeTransactionSuiteResult } from './transaction-tests.js';
 
 export interface BlackboxReportFinding extends HeaderFinding {
   readonly url: string;
@@ -32,6 +33,7 @@ export interface BlackboxReport {
   readonly robotsDisallowedPaths: readonly string[];
   readonly aiTriage?: AiTriageResult;
   readonly aiTriageError?: string;
+  readonly transactionTests?: SafeTransactionSuiteResult;
 }
 
 export interface SarifLog {
@@ -167,6 +169,7 @@ export function createBlackboxReport(
   aiTriage?: AiTriageResult,
   aiTriageError?: string,
   localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] },
+  transactionTests?: SafeTransactionSuiteResult,
 ): BlackboxReport {
   const pages = crawl.pages.map(page => {
     const safePage = { ...page };
@@ -240,6 +243,7 @@ export function createBlackboxReport(
     robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
+    ...(transactionTests !== undefined && { transactionTests }),
   };
 }
 
@@ -278,6 +282,40 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         `- Recommendation: ${markdownInline(finding.recommendation)}`,
         '',
       );
+    }
+  }
+
+  if (report.transactionTests !== undefined) {
+    const tests = report.transactionTests;
+    lines.push(
+      '## Read-Only Transaction and Authorization Checks',
+      '',
+      `- Overall status: ${tests.status}`,
+      `- Read-only scenarios: ${tests.scenarios.length}`,
+      `- Differential authorization checks: ${tests.authorizationChecks.length}`,
+      '',
+      '> A passed authorization comparison means only that the selected status codes matched the configured expectations. A needs-review result is not proof of unauthorized data access; no response bodies are retained.',
+      '',
+    );
+    for (const check of tests.authorizationChecks) {
+      lines.push(
+        `### Authorization check: ${markdownInline(check.id)}`,
+        '',
+        `- Status: ${check.status}`,
+        `- URL: ${markdownCell(check.url)}`,
+        `- Owner identity status: ${check.ownerStatusCode ?? check.ownerErrorCode ?? 'not run'}`,
+        `- Second test identity status: ${check.otherStatusCode ?? check.otherErrorCode ?? 'not run'}`,
+        '',
+      );
+    }
+    for (const scenario of tests.scenarios) {
+      lines.push(`### Scenario: ${markdownInline(scenario.id)} — ${scenario.status}`, '');
+      for (const step of scenario.steps) {
+        lines.push(
+          `- ${markdownInline(step.id)}: ${step.method} ${markdownCell(step.url)} — ${step.statusCode ?? step.errorCode ?? 'not run'}`,
+        );
+      }
+      lines.push('');
     }
   }
 
