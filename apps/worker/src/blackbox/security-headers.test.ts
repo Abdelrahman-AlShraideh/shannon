@@ -111,6 +111,17 @@ describe('Passive security header analysis', () => {
     assert.ok(!ids.includes('session-cookie-missing-samesite'));
   });
 
+  it('redacts session cookie names and never includes cookie values in evidence', () => {
+    const findings = analyzeSecurityHeaders({
+      'set-cookie': ['sessionId=private-cookie-value; Path=/'],
+    }, { isHttps: true });
+    const evidence = findings.map(finding => finding.evidence).join(' ');
+
+    assert.ok(!evidence.includes('sessionId'));
+    assert.ok(!evidence.includes('private-cookie-value'));
+    assert.ok(evidence.includes('[REDACTED]'));
+  });
+
   it('flags SameSite=None cookies without Secure', () => {
     const findings = analyzeSecurityHeaders({
       'set-cookie': ['authToken=abc123; Path=/; HttpOnly; SameSite=None'],
