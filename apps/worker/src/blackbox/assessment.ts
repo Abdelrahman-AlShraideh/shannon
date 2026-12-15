@@ -15,6 +15,7 @@ import {
 import { safeHttpRequest } from './safe-http-client.js';
 import type { AiTriageProvider, AiTriageResult } from './ai-triage.js';
 import { probeReflectedMarkup } from './input-probes.js';
+import { runBlackboxSecurityAgent, type BlackboxSecurityAgent } from './security-agent.js';
 
 export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
@@ -22,6 +23,7 @@ export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
   readonly browserCrawl?: CrawlResult;
   readonly probeReflections?: boolean;
+  readonly agent?: BlackboxSecurityAgent;
 }
 
 export interface BlackboxAssessmentResult {
@@ -65,6 +67,16 @@ export async function runBlackboxAssessment(
   let crawl = options.browserCrawl === undefined
     ? httpCrawl
     : mergeCrawlResults(httpCrawl, options.browserCrawl);
+  if (options.agent) {
+    crawl = await runBlackboxSecurityAgent(crawl, scope, options.agent, {
+      timeoutMs: options.timeoutMs,
+      minRequestIntervalMs: Math.max(1000, options.minRequestIntervalMs ?? 0),
+      maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
+      signal: options.signal,
+      headers: options.headers,
+      cookies: options.cookies,
+    }, request);
+  }
   if (options.probeReflections) {
     crawl = await probeReflectedMarkup(crawl, scope, {
       ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
