@@ -130,6 +130,23 @@ describe('Blackbox report generation', () => {
     assert.ok(!serialized.includes('private-secret'));
   });
 
+  it('redacts URL credentials, fragments, and secret-shaped path segments', () => {
+    const sensitiveCrawl: CrawlResult = {
+      ...crawl,
+      startUrl: 'https://user:private-password@example.com/api/abcdefghijklmnopqrstuvwxyz123456/reset/private-reset-token?token=private-query#access_token=private-fragment',
+    };
+    const report = createBlackboxReport(sensitiveCrawl);
+    const serialized = JSON.stringify(report);
+
+    assert.ok(!serialized.includes('user'));
+    assert.ok(!serialized.includes('private-password'));
+    assert.ok(!serialized.includes('private-reset-token'));
+    assert.ok(!serialized.includes('private-query'));
+    assert.ok(!serialized.includes('private-fragment'));
+    assert.ok(!serialized.includes('abcdefghijklmnopqrstuvwxyz123456'));
+    assert.ok(!report.target.includes('#'));
+  });
+
   it('fails closed for malformed URLs in persisted reports', () => {
     const malformed: CrawlResult = {
       ...crawl,
