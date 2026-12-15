@@ -684,7 +684,9 @@ export async function crawlTarget(
           const key = `${reference.url}:${reference.method ?? ''}`;
           openApiReferences.set(key, reference);
           discoveredUrls.add(reference.url);
+          if (openApiReferences.size >= 500) break;
         }
+        if (openApiReferences.size >= 500) break;
       } catch {
         failures.push({
           url: decision.normalizedUrl,
