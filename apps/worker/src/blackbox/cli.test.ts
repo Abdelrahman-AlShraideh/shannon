@@ -25,6 +25,13 @@ const report: BlackboxReport = {
 };
 
 describe('Blackbox assessment CLI input safety', () => {
+  it('documents the optional read-only transaction suite input', () => {
+    const result = spawnSync(process.execPath, [cliPath, '--help'], { encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /--transactions-file/);
+    assert.match(result.stdout, /GET, HEAD, and OPTIONS/);
+  });
+
   it('rejects total crawl duration values above the hard maximum', () => {
     const result = spawnSync(process.execPath, [
       cliPath,
