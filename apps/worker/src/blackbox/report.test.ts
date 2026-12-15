@@ -100,7 +100,7 @@ describe('Blackbox report generation', () => {
     const report = createBlackboxReport(malformed);
     const serialized = JSON.stringify(report);
 
-    assert.equal(report.startUrl, '[REDACTED_URL]');
+    assert.equal(report.target, '[REDACTED_URL]');
     assert.ok(!serialized.includes('private-secret'));
   });
 
