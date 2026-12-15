@@ -1194,6 +1194,20 @@ export async function runBlackboxAssessmentActivity(
       allowedPorts: [target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80],
     };
 
+    const outputDirectory = path.join(
+      deliverablesDir(input.repoPath, input.deliverablesSubdir),
+      'blackbox',
+    );
+    const outputParent = path.dirname(outputDirectory);
+    if (!await hasRealDirectoryPath(outputParent)) {
+      throw new Error('Blackbox output parent path must contain only real directories.');
+    }
+    await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
+    if (!await hasRealDirectoryPath(outputDirectory)) {
+      throw new Error('Blackbox output path must contain only real directories.');
+    }
+    if (process.platform !== 'win32') await fs.chmod(outputDirectory, 0o700);
+
     const sessionMetadata = buildSessionMetadata(input);
     const stateFile = authStateFile(sessionMetadata);
     const hasStorageState = await fileExists(stateFile);
@@ -1213,10 +1227,7 @@ export async function runBlackboxAssessmentActivity(
         failureType('ConfigurationError'),
       );
     }
-    if (!await hasRealDirectoryPath(path.dirname(stateFile))) {
-      throw new Error('Blackbox browser state parent path must contain only real directories.');
-    }
-    browserStateFile = path.join(path.dirname(stateFile), `.blackbox-browser-state-${randomUUID()}.json`);
+    browserStateFile = path.join(outputDirectory, `.browser-state-${randomUUID()}.json`);
     await fs.writeFile(browserStateFile, JSON.stringify(browserStorageState), { flag: 'wx', mode: 0o600 });
     if (process.platform !== 'win32') await fs.chmod(browserStateFile, 0o600);
     if (hasStorageState && cookies.length === 0) {
@@ -1257,20 +1268,6 @@ export async function runBlackboxAssessmentActivity(
       ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
       ...(cookies.length > 0 && { cookies }),
     });
-
-    const outputDirectory = path.join(
-      deliverablesDir(input.repoPath, input.deliverablesSubdir),
-      'blackbox',
-    );
-    const outputParent = path.dirname(outputDirectory);
-    if (!await hasRealDirectoryPath(outputParent)) {
-      throw new Error('Blackbox output parent path must contain only real directories.');
-    }
-    await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
-    if (!await hasRealDirectoryPath(outputDirectory)) {
-      throw new Error('Blackbox output path must contain only real directories.');
-    }
-    if (process.platform !== 'win32') await fs.chmod(outputDirectory, 0o700);
 
     const files: ReadonlyArray<readonly [string, string]> = [
       ['report.json', JSON.stringify(result.report, null, 2)],
