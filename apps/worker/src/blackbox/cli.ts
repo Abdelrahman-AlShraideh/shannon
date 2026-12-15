@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
-import { createPlaywrightStorageStateForOrigin, loadPlaywrightCookies, loadPlaywrightStorageState, parsePlaywrightLocalStorageInventory } from './playwright-storage-state.js';
+import { createPlaywrightStorageStateForOrigin, loadPlaywrightStorageState, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
 import { discoverWithPlaywright } from './browser-discovery.js';
 import path from 'node:path';
 
@@ -425,7 +425,7 @@ async function main(): Promise<void> {
       throw new Error('Do not combine --storage-state-file with a Cookie header in --headers-file.');
     }
     playwrightState = await loadPlaywrightStorageState(options.storageStateFile);
-    cookies = await loadPlaywrightCookies(options.storageStateFile);
+    cookies = parsePlaywrightStorageState(playwrightState);
   }
 
   const transactionSuite: SafeTransactionSuite | undefined = options.transactionsFile === undefined
@@ -466,8 +466,8 @@ async function main(): Promise<void> {
         ...(process.env.OPENAI_BASE_URL !== undefined && { baseUrl: process.env.OPENAI_BASE_URL }),
       })
     : undefined;
-  let browserCrawl;
-  let localStorageInventory;
+  let browserCrawl: import('./crawler.js').CrawlResult | undefined;
+  let localStorageInventory: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] } | undefined;
   if (options.browserDiscovery && options.storageStateFile && playwrightState !== undefined) {
     const origin = new URL(options.url).origin;
     const state = createPlaywrightStorageStateForOrigin(playwrightState, origin);
