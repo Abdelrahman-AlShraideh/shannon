@@ -16,6 +16,7 @@ import { createArtexCoverageTask } from './artex-client.js';
 import { loadFindingStore, setFindingDisposition, syncFindingStore, type FindingDisposition } from './findings-store.js';
 import { runSafeTransactionSuite, type SafeTransactionSuite } from './transaction-tests.js';
 import { createOpenAiCompatibleSecurityAgent } from './security-agent.js';
+import { createCodexCliSecurityAgent, createCodexCliTriage } from './codex-cli-ai.js';
 
 interface CliOptions {
   readonly url: string;
@@ -32,6 +33,7 @@ interface CliOptions {
   readonly browserDiscovery: boolean;
   readonly aiTriage: boolean;
   readonly aiAgent: boolean;
+  readonly aiProvider: 'openai-compatible' | 'codex-cli';
   readonly discoverSitemaps: boolean;
   readonly discoverScripts: boolean;
   readonly discoverOpenApi: boolean;
@@ -174,6 +176,7 @@ Options:
   --discover-openapi           Read up to 5 same-origin OpenAPI JSON documents (512 KB each) for endpoint inventory
   --ai-triage                  Use an OpenAI-compatible model to generate unverified triage hypotheses
   --ai-agent                   Let an AI planner select bounded safe checks, then triage their evidence
+  --ai-provider <name>         AI backend: openai-compatible (default) or codex-cli (uses local Codex login)
   --artex-submit               Submit results to ARTEX for active coverage-mode testing
   --artex-confirm-domain-egress Acknowledge ARTEX suffix-based, all-port egress scope
   --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
@@ -226,7 +229,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   let artexConfirmDomainEgress = false;
   const allowed = new Set([
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
-    '--timeout-ms', '--max-duration-ms', '--min-request-interval-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store',
+    '--timeout-ms', '--max-duration-ms', '--min-request-interval-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store', '--ai-provider',
   ]);
   const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--browser-discovery', '--ai-triage', '--ai-agent', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
@@ -301,6 +304,14 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     throw new Error('--browser-discovery requires --storage-state-file.');
   }
 
+  const aiProvider = values.get('--ai-provider') ?? 'openai-compatible';
+  if (aiProvider !== 'openai-compatible' && aiProvider !== 'codex-cli') {
+    throw new Error('--ai-provider must be openai-compatible or codex-cli.');
+  }
+  if (values.has('--ai-provider') && !aiTriage && !aiAgent) {
+    throw new Error('--ai-provider requires --ai-agent or --ai-triage.');
+  }
+
   if (artexSubmit && !artexConfirmDomainEgress) {
     throw new Error('--artex-submit requires --artex-confirm-domain-egress because ARTEX egress is suffix-based and not port-restricted.');
   }
@@ -332,6 +343,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     browserDiscovery,
     aiTriage,
     aiAgent,
+    aiProvider: aiProvider as CliOptions['aiProvider'],
     discoverSitemaps,
     discoverScripts,
     discoverOpenApi,
@@ -451,21 +463,28 @@ async function main(): Promise<void> {
     throw new Error('Report output path must contain only real directories.');
   }
   if (process.platform !== 'win32') await chmod(options.outputPath, 0o700);
+  const codexCliOptions = {
+    ...(process.env.CODEX_MODEL !== undefined && { model: process.env.CODEX_MODEL }),
+  };
   const aiTriageProvider = options.aiTriage || options.aiAgent
-    ? createOpenAiCompatibleTriage({
-        apiKey: process.env.OPENAI_API_KEY ?? '',
-        model: process.env.OPENAI_MODEL ?? '',
-        ...(process.env.OPENAI_BASE_URL !== undefined && {
-          baseUrl: process.env.OPENAI_BASE_URL,
-        }),
-      })
+    ? options.aiProvider === 'codex-cli'
+      ? createCodexCliTriage(codexCliOptions)
+      : createOpenAiCompatibleTriage({
+          apiKey: process.env.OPENAI_API_KEY ?? '',
+          model: process.env.OPENAI_MODEL ?? '',
+          ...(process.env.OPENAI_BASE_URL !== undefined && {
+            baseUrl: process.env.OPENAI_BASE_URL,
+          }),
+        })
     : undefined;
   const securityAgent = options.aiAgent
-    ? createOpenAiCompatibleSecurityAgent({
-        apiKey: process.env.OPENAI_API_KEY ?? '',
-        model: process.env.OPENAI_MODEL ?? '',
-        ...(process.env.OPENAI_BASE_URL !== undefined && { baseUrl: process.env.OPENAI_BASE_URL }),
-      })
+    ? options.aiProvider === 'codex-cli'
+      ? createCodexCliSecurityAgent(codexCliOptions)
+      : createOpenAiCompatibleSecurityAgent({
+          apiKey: process.env.OPENAI_API_KEY ?? '',
+          model: process.env.OPENAI_MODEL ?? '',
+          ...(process.env.OPENAI_BASE_URL !== undefined && { baseUrl: process.env.OPENAI_BASE_URL }),
+        })
     : undefined;
   let browserCrawl: import('./crawler.js').CrawlResult | undefined;
   let localStorageInventory: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] } | undefined;
