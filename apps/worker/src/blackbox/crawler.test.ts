@@ -218,6 +218,43 @@ describe('Scope-aware crawler', () => {
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
     assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
+  it('detects a referenced public source map without retaining source names or code', async () => {
+    const requested: string[] = [];
+    const sourceText = 'private-original-source-file.ts';
+    const request: SafeRequest = async url => {
+      requested.push(url);
+      if (url.endsWith('/')) return htmlResponse(url, '<script src="/assets/app.js"></script>');
+      if (url.endsWith('/app.js')) {
+        return {
+          url,
+          statusCode: 200,
+          headers: { 'content-type': 'application/javascript' },
+          body: Buffer.from('console.log("app");\\n//# sourceMappingURL=app.js.map'),
+          redirects: 0,
+        };
+      }
+      return {
+        url,
+        statusCode: 200,
+        headers: { 'content-type': 'application/json' },
+        body: Buffer.from(JSON.stringify({ version: 3, sources: [sourceText], names: [], mappings: 'AAAA' })),
+        redirects: 0,
+      };
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, { discoverScripts: true }, request);
+    const serialized = JSON.stringify(result);
+
+    assert.deepEqual(requested, [
+      'https://example.com/',
+      'https://example.com/assets/app.js',
+      'https://example.com/assets/app.js.map',
+    ]);
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'public-source-map'));
+    assert.ok(!serialized.includes(sourceText));
+    assert.ok(!serialized.includes('AAAA'));
+  });
+
   it('does not start a request when the crawl has already been cancelled', async () => {
     const controller = new AbortController();
     controller.abort(new Error('caller cancelled'));
