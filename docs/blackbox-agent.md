@@ -57,6 +57,7 @@ pnpm blackbox --url https://staging.example.com \
   --max-pages 25 \
   --max-depth 2 \
   --max-duration-ms 120000 \
+  --min-request-interval-ms 1000 \
   --probe-options \
   --discover-sitemaps \
   --discover-scripts \
@@ -188,7 +189,7 @@ The command writes `report.json`, `report.md`, and `report.sarif` to the output 
 
 ## Crawler limits
 
-The crawler defaults to 25 pages, depth 2, a 10-second request deadline, and a 1 MB response cap. Page count is capped at 100, depth at 5, each request deadline at 120 seconds, and each response body at 10 MB. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
+The crawler defaults to 25 pages, depth 2, a 10-second request deadline, a 1 MB response cap, and a one-second minimum gap between network requests in CLI runs (60 requests per minute maximum before redirects). Page count is capped at 100, depth at 5, each request deadline at 120 seconds, and each response body at 10 MB. Every fetched URL goes through the safe HTTP client. Links outside the explicit scope and excluded paths are discarded before DNS resolution.
 
 ## Validation
 
