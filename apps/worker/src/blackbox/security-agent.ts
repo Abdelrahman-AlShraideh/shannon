@@ -263,8 +263,15 @@ export async function runBlackboxSecurityAgent(
         ...(options.cookies !== undefined && { cookies: options.cookies }),
       });
       const analysis = analyzeAllowedMethods(response.headers);
-      const page = [...pages.values()].find(item => item.url === candidate.url);
-      if (!page) continue;
+      const page = [...pages.values()].find(item => item.url === candidate.url) ?? {
+        url: candidate.url,
+        statusCode: response.statusCode,
+        depth: 0,
+        contentType: String(response.headers['content-type'] ?? ''),
+        links: [],
+        references: [],
+        headerFindings: [],
+      };
       pages.set(page.url, {
         ...page,
         allowedMethods: [...new Set([...(page.allowedMethods ?? []), ...analysis.methods])].slice(0, 32),
