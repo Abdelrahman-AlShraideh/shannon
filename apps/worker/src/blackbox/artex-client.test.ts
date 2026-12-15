@@ -90,6 +90,36 @@ describe('ARTEX integration', () => {
     assert.ok(!String(calls[1]?.init.body).includes('test-password'));
   });
 
+  it('rejects oversized or control-character ARTEX tokens before sending requests', async () => {
+    let calls = 0;
+    const fetcher = async () => {
+      calls++;
+      return jsonResponse({ id: '1' });
+    };
+
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      token: 'x'.repeat(8193),
+    }, {
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
+      report,
+    }, fetcher), /token is invalid or exceeds the 8 KB safety limit/);
+
+    await assert.rejects(createArtexCoverageTask({
+      baseUrl: 'http://127.0.0.1:8787',
+      token: 'session\\r\\nX-Evil: true',
+    }, {
+      targetUrl: 'https://api.example.com/',
+      scope,
+      resolver,
+      report,
+    }, fetcher), /token is invalid or exceeds the 8 KB safety limit/);
+
+    assert.equal(calls, 0);
+  });
+
   it('rejects IP-literal targets through local scope validation', async () => {
     let called = false;
     const fetcher = async () => {
