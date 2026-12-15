@@ -155,7 +155,13 @@ export async function createArtexCoverageTask(
 
   const localFindings = input.report.findings
     .slice(0, 20)
-    .map(finding => `- ${finding.title} [${finding.severity}]`);
+    .map(finding => {
+      const ruleId = /^[a-z0-9-]{1,64}$/u.test(finding.id) ? finding.id : 'observation';
+      const severity = ['info', 'low', 'medium', 'high'].includes(finding.severity)
+        ? finding.severity
+        : 'info';
+      return `- ${ruleId} [${severity}]`;
+    });
 
 
   const goal = [
