@@ -8,6 +8,75 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export interface PlaywrightLocalStorageEntry {
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * Select bounded localStorage entries for an isolated, same-origin browser context.
+ * Values are intentionally returned only to the caller for in-memory replay; callers
+ * must never log them or write them to reports. Secret-shaped keys are retained because
+ * applications commonly store their authenticated session in localStorage.
+ */
+export function parsePlaywrightLocalStorageForReplay(
+  value: unknown,
+  allowedOrigin: string,
+): { readonly origin: string; readonly entries: readonly PlaywrightLocalStorageEntry[] } {
+  let expectedOrigin: string;
+  try {
+    const parsedOrigin = new URL(allowedOrigin);
+    if ((parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') ||
+        parsedOrigin.username !== '' || parsedOrigin.password !== '') {
+      throw new Error('unsupported origin');
+    }
+    expectedOrigin = parsedOrigin.origin;
+  } catch {
+    throw new Error('LocalStorage replay requires a valid HTTP(S) target origin.');
+  }
+
+  if (!isRecord(value) || !Array.isArray(value.origins) || value.origins.length > 100) {
+    throw new Error('Playwright storage state origins must be an array with at most 100 entries.');
+  }
+
+  const entries = new Map<string, string>();
+  let totalBytes = 0;
+  for (const rawOrigin of value.origins) {
+    if (!isRecord(rawOrigin) || typeof rawOrigin.origin !== 'string' || !Array.isArray(rawOrigin.localStorage)) continue;
+    let origin: URL;
+    try {
+      origin = new URL(rawOrigin.origin);
+    } catch {
+      continue;
+    }
+    if ((origin.protocol !== 'https:' && origin.protocol !== 'http:') ||
+        origin.username !== '' || origin.password !== '' || origin.origin !== expectedOrigin) continue;
+    if (rawOrigin.localStorage.length > 1000) {
+      throw new Error('Playwright localStorage replay exceeds 1000 entries.');
+    }
+    for (const item of rawOrigin.localStorage) {
+      if (!isRecord(item) || typeof item.name !== 'string' || typeof item.value !== 'string') continue;
+      const entryBytes = Buffer.byteLength(item.name, 'utf8') + Buffer.byteLength(item.value, 'utf8');
+      if (item.name.length === 0 || item.name.length > 256 || Buffer.byteLength(item.value, 'utf8') > 64_000) continue;
+      const previous = entries.get(item.name);
+      if (previous !== undefined) totalBytes -= Buffer.byteLength(item.name, 'utf8') + Buffer.byteLength(previous, 'utf8');
+      totalBytes += entryBytes;
+      if (totalBytes > 512_000) {
+        throw new Error('Playwright localStorage replay exceeds the 512 KB limit.');
+      }
+      entries.set(item.name, item.value);
+    }
+  }
+
+  return {
+    origin: expectedOrigin,
+    entries: [...entries].sort(([left], [right]) => left.localeCompare(right)).map(([name, entryValue]) => ({
+      name,
+      value: entryValue,
+    })),
+  };
+}
+
 export interface PlaywrightLocalStorageInventory {
   readonly origin: string;
   readonly keyCount: number;
