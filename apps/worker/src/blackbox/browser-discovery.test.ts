@@ -84,7 +84,7 @@ describe('Scoped Playwright browser discovery', () => {
     assert.deepEqual(result.pages.map(page => page.url), ['https://example.com/allowed/start']);
     assert.deepEqual(result.discoveredUrls, ['https://example.com/allowed/start']);
     assert.match(script, /browserScopeAllowsPath\(requestUrl\.pathname/u);
-    assert.match(script, /\["\\/allowed"\]/u);
+    assert.ok(script.includes('"allowedPaths":["/allowed"]'));
   });
 
   it('fails closed for invalid targets and out-of-range limits', async () => {
