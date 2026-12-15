@@ -2,7 +2,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 
-import type { CrawlFailure, CrawlResult, CrawledPage, DiscoveredReference } from './crawler.js';
+import type { CrawlFailure, CrawlResult, CrawledPage } from './crawler.js';
 import { isPotentiallyStateChangingUrl } from './safe-http-client.js';
 
 const execFile = promisify(execFileCallback);
