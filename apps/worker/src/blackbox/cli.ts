@@ -388,7 +388,7 @@ async function main(): Promise<void> {
   if (!await hasRealDirectoryPath(outputParent)) {
     throw new Error('Report output parent path must contain only real directories.');
   }
-  await mkdir(options.outputPath, { mode: 0o700 });
+  await mkdir(options.outputPath, { recursive: true, mode: 0o700 });
   if (!await hasRealDirectoryPath(options.outputPath)) {
     throw new Error('Report output path must contain only real directories.');
   }
