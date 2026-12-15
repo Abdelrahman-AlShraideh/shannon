@@ -473,8 +473,8 @@ export function createSafeHttpClient(
 
         if (initialOrigin === undefined) {
           initialOrigin = target.url.origin;
-          if (hasCredentials && isPotentiallyStateChangingUrl(target.url)) {
-            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Authenticated request to a potentially state-changing URL was blocked.');
+          if (isPotentiallyStateChangingUrl(target.url)) {
+            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Request to a potentially state-changing URL was blocked.');
           }
           if (hasCredentials && target.url.protocol !== 'https:') {
             throw new SafeHttpError('AUTH_HEADERS_REQUIRE_HTTPS', 'Authentication headers may only be sent to an HTTPS target.');
@@ -545,8 +545,8 @@ export function createSafeHttpClient(
           );
         }
 
-        if (hasCredentials && isPotentiallyStateChangingUrl(nextUrl)) {
-          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked during authenticated request.');
+        if (isPotentiallyStateChangingUrl(nextUrl)) {
+          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked.');
         }
 
         currentUrl = nextUrl.toString();
