@@ -1,6 +1,6 @@
 import type { BlackboxScope } from './scope.js';
 import { validateTargetUrl } from './scope.js';
-import { safeHttpRequest, type SafeHttpCookie, type SafeHttpResponse } from './safe-http-client.js';
+import { isPotentiallyStateChangingUrl, safeHttpRequest, type SafeHttpCookie, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 import { analyzeAllowedMethods } from './http-methods.js';
 import { analyzeTransportSecurity } from './transport-security.js';
@@ -238,53 +238,6 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
   });
 }
 
-function isPotentiallyStateChangingUrl(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl);
-    const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;._-]|$)/iu;
-    let pathname = url.pathname;
-    let pathDecodingComplete = false;
-    for (let depth = 0; depth < 4; depth++) {
-      const normalized = pathname.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/');
-      if (riskySegment.test(normalized)) return true;
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(pathname);
-      } catch {
-        return true;
-      }
-      if (decoded === pathname) {
-        pathDecodingComplete = true;
-        break;
-      }
-      pathname = decoded;
-    }
-    if (!pathDecodingComplete) return true;
-
-    for (const [key, rawValue] of url.searchParams) {
-      if (!/^(?:action|operation|intent)$/iu.test(key)) continue;
-      let value = rawValue;
-      let valueDecodingComplete = false;
-      for (let depth = 0; depth < 3; depth++) {
-        if (/(?:logout|logoff|signout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
-        try {
-          const decoded = decodeURIComponent(value);
-          if (decoded === value) {
-            valueDecodingComplete = true;
-            break;
-          }
-          value = decoded;
-        } catch {
-          return true;
-        }
-      }
-      if (!valueDecodingComplete) return true;
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
 function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
   const normalized = {
     maxPages: options.maxPages ?? 25,
