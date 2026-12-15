@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import type { CrawlFailure, CrawlResult, CrawledPage, DiscoveredReference, DiscoveredReferenceKind } from './crawler.js';
 import { isPotentiallyStateChangingUrl } from './safe-http-client.js';
+import { validateTargetUrl, type BlackboxScope } from './scope.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -15,6 +16,7 @@ export interface BrowserDiscoveryOptions {
   readonly maxDurationMs?: number;
   readonly maxRequests?: number;
   readonly signal?: AbortSignal;
+  readonly scope?: BlackboxScope;
 }
 
 export type PlaywrightCliRunner = (
@@ -49,6 +51,54 @@ function boundedInteger(value: number | undefined, fallback: number, maximum: nu
   return value;
 }
 
+function browserScopeAllowsPath(
+  pathname: string,
+  allowedPaths: readonly string[] | null,
+  excludedPaths: readonly string[],
+): boolean {
+  const variants = (input: string): string[] | null => {
+    const output = new Set<string>();
+    let current = input;
+    for (let depth = 0; depth < 4; depth++) {
+      const normalized = current.replace(/\\\\/gu, '/').replace(/\\/{2,}/gu, '/');
+      const trailingSlash = normalized.endsWith('/');
+      const segments: string[] = [];
+      for (const segment of normalized.split('/')) {
+        if (!segment || segment === '.') continue;
+        if (segment === '..') { segments.pop(); continue; }
+        segments.push(segment);
+      }
+      const canonical = '/' + segments.join('/') + (trailingSlash && segments.length ? '/' : '');
+      output.add(canonical);
+      let decoded: string;
+      try { decoded = decodeURIComponent(current); } catch { return null; }
+      if (decoded === current) return [...output];
+      current = decoded;
+    }
+    if (/%[0-9a-f]{2}/iu.test(current)) return null;
+    output.add(current);
+    return [...output];
+  };
+  const matches = (candidate: string, prefix: string): boolean => {
+    const normalizedPrefix = prefix.replace(/\\\\/gu, '/').replace(/\\/{2,}/gu, '/').replace(/\\/+$/u, '').toLowerCase();
+    const value = candidate.toLowerCase();
+    return value === normalizedPrefix ||
+      value.startsWith(normalizedPrefix === '' ? '/' : normalizedPrefix + '/') ||
+      value.startsWith(normalizedPrefix + ';');
+  };
+  const candidates = variants(pathname);
+  if (candidates === null) return false;
+  if (allowedPaths !== null && !allowedPaths.some(prefix => {
+    const prefixes = variants(prefix);
+    return prefixes !== null && candidates.some(candidate => prefixes.some(item => matches(candidate, item)));
+  })) return false;
+  if (excludedPaths.some(prefix => {
+    const prefixes = variants(prefix);
+    return prefixes === null || candidates.some(candidate => prefixes.some(item => matches(candidate, item)));
+  })) return false;
+  return true;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -64,7 +114,7 @@ function safeBrowserUrl(raw: unknown, origin: string): string | undefined {
   }
 }
 
-function parseCliResult(stdout: string, startUrl: string): CrawlResult {
+function parseCliResult(stdout: string, startUrl: string, scope: BlackboxScope): CrawlResult {
   let value: unknown;
   try {
     value = JSON.parse(stdout.trim()) as unknown;
@@ -82,7 +132,7 @@ function parseCliResult(stdout: string, startUrl: string): CrawlResult {
   const seenPages = new Set<string>();
   for (const rawPage of value.pages) {
     if (!isRecord(rawPage)) continue;
-    const url = safeBrowserUrl(rawPage.url, origin);
+    const url = safeBrowserUrl(rawPage.url, origin);\n    if (!url || !validateTargetUrl(url, scope).allowed) continue;
     if (!url || seenPages.has(url)) continue;
     seenPages.add(url);
 
@@ -109,7 +159,7 @@ function parseCliResult(stdout: string, startUrl: string): CrawlResult {
       }
     }
     const links = Array.isArray(rawPage.links)
-      ? [...new Set(rawPage.links.map(link => safeBrowserUrl(link, origin)).filter((link): link is string => link !== undefined))].slice(0, 1000)
+      ? [...new Set(rawPage.links.map(link => safeBrowserUrl(link, origin)).filter((link): link is string => link !== undefined && validateTargetUrl(link, scope).allowed))].slice(0, 1000)
       : [];
     const statusCode = typeof rawPage.statusCode === 'number' && Number.isInteger(rawPage.statusCode) &&
       rawPage.statusCode >= 0 && rawPage.statusCode <= 599 ? rawPage.statusCode : 0;
@@ -131,7 +181,7 @@ function parseCliResult(stdout: string, startUrl: string): CrawlResult {
   const discoveredUrls = [...new Set(
     value.discoveredUrls
       .map(url => safeBrowserUrl(url, origin))
-      .filter((url): url is string => url !== undefined),
+      .filter((url): url is string => url !== undefined && validateTargetUrl(url, scope).allowed),
   )];
 
   return {
@@ -165,6 +215,13 @@ export async function discoverWithPlaywright(
     throw new Error('Browser discovery requires a credential-free HTTP(S) target.');
   }
 
+  const scope = options.scope ?? {
+    allowedHosts: [target.hostname],
+    allowedPorts: [target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80],
+  };
+  if (!validateTargetUrl(target.href, scope).allowed) {
+    throw new Error('Browser discovery target is outside the configured scope.');
+  }
   const maxPages = boundedInteger(options.maxPages, 25, 100);
   const maxDepth = boundedInteger(options.maxDepth, 2, 5);
   const timeoutMs = boundedInteger(options.timeoutMs, 10_000, 120_000);
@@ -201,7 +258,7 @@ export async function discoverWithPlaywright(
       const depthLimit = ${maxDepth};
       const requestTimeoutMs = ${timeoutMs};
       const totalBudgetMs = ${maxDurationMs};
-      const requestLimit = ${maxRequests};
+      const requestLimit = ${maxRequests};\n      const scopePolicy = ${JSON.stringify({ allowedPaths: scope.allowedPaths ?? null, excludedPaths: scope.excludedPaths ?? [] })};\n      const browserScopeAllowsPath = ${browserScopeAllowsPath.toString()};
       const isPotentiallyStateChangingUrl = ${isPotentiallyStateChangingUrl.toString()};
       const context = page.context();
       let requestCount = 0;
@@ -213,7 +270,7 @@ export async function discoverWithPlaywright(
         const method = route.request().method().toUpperCase();
         if (requestCount > requestLimit ||
             !['document', 'script', 'xhr', 'fetch', 'stylesheet'].includes(resourceType) ||
-            requestUrl.origin !== targetOrigin ||
+            requestUrl.origin !== targetOrigin ||\n            !browserScopeAllowsPath(requestUrl.pathname, scopePolicy.allowedPaths, scopePolicy.excludedPaths) ||
             !['GET', 'HEAD', 'OPTIONS'].includes(method) ||
             isPotentiallyStateChangingUrl(requestUrl)) {
           await route.abort();
@@ -234,7 +291,7 @@ export async function discoverWithPlaywright(
         const item = queue.shift();
         let url;
         try { url = new URL(item.url); } catch { continue; }
-        if (url.origin !== targetOrigin || isPotentiallyStateChangingUrl(url) || visited.has(url.href)) continue;
+        if (url.origin !== targetOrigin || !browserScopeAllowsPath(url.pathname, scopePolicy.allowedPaths, scopePolicy.excludedPaths) || isPotentiallyStateChangingUrl(url) || visited.has(url.href)) continue;
         visited.add(url.href);
         discoveredUrls.add(url.href);
         let response;
@@ -273,7 +330,7 @@ export async function discoverWithPlaywright(
         const add = (raw, kind, method) => {
           let resolved;
           try { resolved = new URL(raw); } catch { return; }
-          if (resolved.origin !== targetOrigin || isPotentiallyStateChangingUrl(resolved)) return;
+          if (resolved.origin !== targetOrigin || !browserScopeAllowsPath(resolved.pathname, scopePolicy.allowedPaths, scopePolicy.excludedPaths) || isPotentiallyStateChangingUrl(resolved)) return;
           const urlValue = resolved.href;
           const parameters = [...new Set([...resolved.searchParams.keys()])].sort();
           const key = kind + ':' + (method || '') + ':' + urlValue;
@@ -320,7 +377,7 @@ export async function discoverWithPlaywright(
     }`;
 
     const stdout = await run(['--raw', 'run-code', script]);
-    return parseCliResult(stdout, startUrl);
+    return parseCliResult(stdout, startUrl, scope);
   } catch {
     return {
       startUrl,
