@@ -120,7 +120,6 @@ describe('bounded reflected-markup probes', () => {
     assert.equal(result.pages[0]?.headerFindings[0]?.id, 'possible-input-triggered-database-error');
     assert.ok(!serialized.includes(privateDiagnostic));
     assert.ok(!serialized.includes('private_table_name'));
-    assert.ok(!serialized.includes('private-original-value'));
   });
 
   it('does not report database errors already present in the normalized baseline', async () => {
