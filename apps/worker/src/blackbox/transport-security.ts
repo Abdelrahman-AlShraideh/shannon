@@ -32,34 +32,28 @@ export function analyzeTransportSecurity(
   }
 
   if (final.protocol === 'https:') {
-    const insecureScripts = references
+    const insecureScripts = [...new Set(references
       .filter(reference => reference.kind === 'script' && reference.url.startsWith('http:'))
-      .map(reference => {
-        const url = new URL(reference.url);
-        return `${url.origin}${url.pathname}`;
-      });
+      .map(reference => new URL(reference.url).origin))];
     if (insecureScripts.length > 0) {
       findings.push({
         id: 'mixed-content-script-reference',
         title: 'HTTPS page references scripts over HTTP',
         severity: 'medium',
-        evidence: `Insecure script URLs: ${insecureScripts.join(', ')}`,
+        evidence: `Insecure script origins: ${insecureScripts.join(', ')}. URL paths and query data are omitted.`,
         recommendation: 'Serve all scripts over HTTPS and remove insecure script references.',
       });
     }
 
-    const insecureForms = references
+    const insecureForms = [...new Set(references
       .filter(reference => reference.kind === 'form' && reference.url.startsWith('http:'))
-      .map(reference => {
-        const url = new URL(reference.url);
-        return `${url.origin}${url.pathname}`;
-      });
+      .map(reference => new URL(reference.url).origin))];
     if (insecureForms.length > 0) {
       findings.push({
         id: 'insecure-http-form-action',
         title: 'HTTPS page submits a form to HTTP',
         severity: 'low',
-        evidence: `Insecure form actions: ${insecureForms.join(', ')}`,
+        evidence: `Insecure form-action origins: ${insecureForms.join(', ')}. URL paths and query data are omitted.`,
         recommendation: 'Submit forms only to HTTPS endpoints to protect form data in transit.',
       });
     }
