@@ -223,7 +223,7 @@ export async function runSafeTransactionSuite(
   validateSuite(suite);
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxDurationMs = options.maxDurationMs ?? MAX_DURATION_MS;
-  const minRequestIntervalMs = options.minRequestIntervalMs ?? 0;
+  const minRequestIntervalMs = options.minRequestIntervalMs ?? 1000;
   const maxResponseBytes = options.maxResponseBytes ?? 256_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000 ||
       !Number.isInteger(maxDurationMs) || maxDurationMs < 1 || maxDurationMs > MAX_DURATION_MS ||
@@ -340,7 +340,7 @@ export async function runSafeTransactionSuite(
       authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(discovery.collectionUrl), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: 'UNSAFE_RECORD_DISCOVERY_URL' });
       continue;
     }
-    const maxRecords = discovery.maxRecords ?? 10;
+    const maxRecords = discovery.maxRecords ?? 5;
     const remainingForCollection = maxDurationMs - (Date.now() - started);
     if (remainingForCollection <= 0 || options.signal?.aborted) {
       authorizationDiscoveryResults.push({ id: discovery.id, collectionUrl: redactUrl(collectionUrl.href), status: 'needs-review', recordsDiscovered: 0, recordsTested: 0, otherIdentityAccessible: 0, errorCode: options.signal?.aborted ? 'CANCELLED' : 'TOTAL_BUDGET_EXCEEDED' });
