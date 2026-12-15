@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { ActivityLogger } from '../types/activity-logger.js';
-import { verifySavedAuthState } from './validate-authentication.js';
+import { restrictSavedAuthStatePermissions, verifySavedAuthState } from './validate-authentication.js';
 
 const logger = { info: () => undefined } as unknown as ActivityLogger;
 const validState = JSON.stringify({
@@ -14,6 +14,36 @@ const validState = JSON.stringify({
 });
 
 describe('Playwright authentication state verification', () => {
+  it('restricts session files even when authentication validation will fail', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-failed-login-'));
+    const statePath = path.join(directory, 'auth-state.json');
+    try {
+      await writeFile(statePath, validState, { mode: 0o644 });
+      assert.equal(await restrictSavedAuthStatePermissions(statePath), true);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(statePath)).mode & 0o777, 0o600);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not follow symlinks while restricting session file permissions', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-failed-link-'));
+    const statePath = path.join(directory, 'auth-state.json');
+    const linkPath = path.join(directory, 'auth-state-link.json');
+    try {
+      await writeFile(statePath, validState, { mode: 0o644 });
+      await symlink(statePath, linkPath);
+      assert.equal(await restrictSavedAuthStatePermissions(linkPath), false);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(statePath)).mode & 0o777, 0o644);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('opens a regular state file without following symlinks and makes it private', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-'));
     const statePath = path.join(directory, 'auth-state.json');
