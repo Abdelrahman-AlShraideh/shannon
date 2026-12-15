@@ -24,6 +24,8 @@ export interface SafeHttpOptions {
   minRequestIntervalMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
+  /** Return redirect metadata without following the Location. */
+  followRedirects?: boolean;
   headers?: Readonly<Record<string, string>>;
   cookies?: readonly SafeHttpCookie[];
   signal?: AbortSignal;
@@ -411,6 +413,7 @@ export function createSafeHttpClient(
     const timeoutMs = options.timeoutMs ?? 10_000;
     const maxResponseBytes = options.maxResponseBytes ?? 1_000_000;
     const maxRedirects = options.maxRedirects ?? 3;
+    const followRedirects = options.followRedirects ?? true;
     const minRequestIntervalMs = options.minRequestIntervalMs ?? 0;
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
@@ -425,6 +428,7 @@ export function createSafeHttpClient(
       !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES ||
       !Number.isSafeInteger(maxRedirects) ||
       maxRedirects < 0 || maxRedirects > MAX_REDIRECTS ||
+      typeof followRedirects !== 'boolean' ||
       !Number.isSafeInteger(minRequestIntervalMs) || minRequestIntervalMs < 0 || minRequestIntervalMs > 60_000
     ) {
       throw new SafeHttpError(
@@ -585,7 +589,7 @@ export function createSafeHttpClient(
         const status = response.statusCode;
         const isRedirect = [301, 302, 303, 307, 308].includes(status);
 
-        if (!isRedirect || !response.headers.location) {
+        if (!isRedirect || !response.headers.location || !followRedirects) {
           return { ...response, redirects };
         }
 
