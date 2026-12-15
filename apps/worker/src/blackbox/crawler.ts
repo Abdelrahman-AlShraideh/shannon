@@ -372,7 +372,7 @@ export async function crawlTarget(
     hasCredentialsForUrl(rawUrl) ? limits.headers : {};
   const cookiesForUrl = (rawUrl: string): readonly SafeHttpCookie[] =>
     hasCredentialsForUrl(rawUrl) ? limits.cookies : [];
-  if (hasCredentialsForUrl(startDecision.normalizedUrl) && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
+  if (isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
     throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
   }
 
@@ -450,7 +450,7 @@ export async function crawlTarget(
             if (!decision.allowed) continue;
             const url = decision.normalizedUrl;
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
-            if (hasCredentialsForUrl(url) && isPotentiallyStateChangingUrl(url)) continue;
+            if (isPotentiallyStateChangingUrl(url)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
             if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
@@ -557,7 +557,7 @@ export async function crawlTarget(
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
         if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) return undefined;
-        if (hasCredentialsForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
+        if (isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
         return {
           ...reference,
           url: decision.normalizedUrl,
@@ -572,7 +572,7 @@ export async function crawlTarget(
         if (scriptsFetched >= 10) break;
         const scriptUrl = new URL(scriptReference.url);
         if (scriptUrl.origin !== pageOrigin) continue;
-        if (hasCredentialsForUrl(scriptReference.url) && isPotentiallyStateChangingUrl(scriptReference.url)) continue;
+        if (isPotentiallyStateChangingUrl(scriptReference.url)) continue;
         scriptsFetched++;
         try {
           const scriptResponse = await request(scriptReference.url, scope, {
@@ -593,7 +593,7 @@ export async function crawlTarget(
             const decision = validateTargetUrl(staticReference.url, scope);
             if (!decision.allowed) continue;
             if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
-            if (hasCredentialsForUrl(decision.normalizedUrl) && isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
+            if (isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
             references.push({ ...staticReference, url: decision.normalizedUrl });
           }
         } catch (error) {
