@@ -119,8 +119,10 @@ describe('AI-planned safe Blackbox agent', () => {
     const agent: BlackboxSecurityAgent = {
       planChecks: async () => [{ targetId: 'target-1', kind: 'open-redirect' }],
     };
-    let followed = false;
+    let requestCount = 0;
     const request: SafeRequest = async (url, _scope, options) => {
+      requestCount++;
+      assert.equal(new URL(url).hostname, 'example.com');
       const destination = new URL(url).searchParams.get('next') ?? '';
       assert.equal(options?.method, 'GET');
       assert.equal(options?.followRedirects, false);
@@ -135,7 +137,7 @@ describe('AI-planned safe Blackbox agent', () => {
     };
 
     const result = await runBlackboxSecurityAgent(input, scope, agent, {}, request);
-    assert.equal(followed, false);
+    assert.equal(requestCount, 1);
     assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'potential-open-redirect'));
   });
 
