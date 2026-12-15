@@ -34,7 +34,7 @@ interface CliOptions {
   readonly findingsStorePath: string;
 }
 
-async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+async function hasRealDirectoryPath(directoryPath: string, allowMissing = false): Promise<boolean> {
   const absolutePath = path.resolve(directoryPath);
   const root = path.parse(absolutePath).root;
   let current = root;
@@ -43,7 +43,13 @@ async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
     if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
     for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
       current = path.join(current, segment);
-      const info = await lstat(current);
+      let info;
+      try {
+        info = await lstat(current);
+      } catch (error) {
+        if (allowMissing && typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return true;
+        return false;
+      }
       if (info.isSymbolicLink() || !info.isDirectory()) return false;
     }
     return true;
@@ -374,8 +380,19 @@ async function main(): Promise<void> {
     cookies = await loadPlaywrightCookies(options.storageStateFile);
   }
 
-  await mkdir(path.dirname(options.outputPath), { recursive: true });
+  const outputParent = path.dirname(options.outputPath);
+  if (!await hasRealDirectoryPath(outputParent, true)) {
+    throw new Error('Report output parent path must contain only real directories.');
+  }
+  await mkdir(outputParent, { recursive: true, mode: 0o700 });
+  if (!await hasRealDirectoryPath(outputParent)) {
+    throw new Error('Report output parent path must contain only real directories.');
+  }
   await mkdir(options.outputPath, { mode: 0o700 });
+  if (!await hasRealDirectoryPath(options.outputPath)) {
+    throw new Error('Report output path must contain only real directories.');
+  }
+  if (process.platform !== 'win32') await chmod(options.outputPath, 0o700);
   const aiTriageProvider = options.aiTriage
     ? createOpenAiCompatibleTriage({
         apiKey: process.env.OPENAI_API_KEY ?? '',
