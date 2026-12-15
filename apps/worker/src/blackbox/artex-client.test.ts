@@ -109,7 +109,7 @@ describe('ARTEX integration', () => {
 
     await assert.rejects(createArtexCoverageTask({
       baseUrl: 'http://127.0.0.1:8787',
-      token: 'session\\r\\nX-Evil: true',
+      token: 'session\r\nX-Evil: true',
     }, {
       targetUrl: 'https://api.example.com/',
       scope,
