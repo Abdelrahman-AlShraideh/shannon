@@ -14,12 +14,14 @@ import {
 } from './report.js';
 import { safeHttpRequest } from './safe-http-client.js';
 import type { AiTriageProvider, AiTriageResult } from './ai-triage.js';
+import { probeReflectedMarkup } from './input-probes.js';
 
 export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
   readonly aiTriageProvider?: AiTriageProvider;
   readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
   readonly browserCrawl?: CrawlResult;
+  readonly probeReflections?: boolean;
 }
 
 export interface BlackboxAssessmentResult {
@@ -60,9 +62,19 @@ export async function runBlackboxAssessment(
   };
 
   const httpCrawl = await crawlTarget(startUrl, scope, crawlOptions, request);
-  const crawl = options.browserCrawl === undefined
+  let crawl = options.browserCrawl === undefined
     ? httpCrawl
     : mergeCrawlResults(httpCrawl, options.browserCrawl);
+  if (options.probeReflections) {
+    crawl = await probeReflectedMarkup(crawl, scope, {
+      timeoutMs: options.timeoutMs,
+      minRequestIntervalMs: options.minRequestIntervalMs,
+      maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
+      signal: options.signal,
+      headers: options.headers,
+      cookies: options.cookies,
+    }, request);
+  }
   let aiTriage: AiTriageResult | undefined;
   let aiTriageError: string | undefined;
 
