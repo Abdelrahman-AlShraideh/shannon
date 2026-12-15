@@ -93,6 +93,26 @@ describe('Blackbox report generation', () => {
     assert.match(markdown, /inventory only, not evidence of a vulnerability/);
   });
 
+  it('omits raw network error messages from persisted reports', () => {
+    const failedCrawl: CrawlResult = {
+      ...crawl,
+      failures: [{
+        url: 'https://example.com/private?token=private-secret',
+        code: 'REQUEST_FAILED',
+        message: 'Authorization: Bearer private-secret',
+      }],
+    };
+    const report = createBlackboxReport(failedCrawl);
+    const serialized = JSON.stringify(report);
+    const markdown = renderMarkdownReport(report);
+
+    assert.equal(report.failures[0]?.code, 'REQUEST_FAILED');
+    assert.ok(!('message' in (report.failures[0] ?? {})));
+    assert.ok(!serialized.includes('private-secret'));
+    assert.ok(!markdown.includes('private-secret'));
+    assert.match(markdown, /Details omitted for safety/);
+  });
+
   it('omits page titles and sanitizes response content types in persisted reports', () => {
     const metadataCrawl: CrawlResult = {
       ...crawl,
