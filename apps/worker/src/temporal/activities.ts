@@ -168,6 +168,8 @@ export interface ActivityInput {
   stateContext?: 'fresh' | 'resume';
   /** Operational route label; no customer path crosses workflow history. */
   customerOutputRoute?: 'workspace' | 'mounted';
+  /** Explicit written-authorization attestation for scoped Blackbox activity. */
+  blackboxAuthorized?: boolean;
 
   // Vuln classes whose pipeline failed. Set before the report stage on a partial run so the
   // report marks them "not assessed" instead of asserting no findings were present.
@@ -1141,6 +1143,13 @@ export interface BlackboxAssessmentActivityResult {
 export async function runBlackboxAssessmentActivity(
   input: ActivityInput,
 ): Promise<BlackboxAssessmentActivityResult> {
+  if (input.blackboxAuthorized !== true) {
+    throw ApplicationFailure.nonRetryable(
+      'Blackbox assessment requires an explicit written-authorization attestation.',
+      failureType('ConfigurationError'),
+    );
+  }
+
   const startedAt = Date.now();
   const heartbeatInterval = setInterval(() => {
     heartbeat({
