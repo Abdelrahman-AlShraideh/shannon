@@ -138,7 +138,7 @@ function sanitizeHttpUrl(rawUrl: string): string {
 
 function sanitizeStoredText(value: string): string {
   const sanitized = value
-    .replace(/https?:\\/\\/[^\\s"'<>]+/giu, rawUrl => {
+    .replace(/https?:\/\/[^\s"'<>]+/giu, rawUrl => {
       const trailing = /[),.;]+$/u.exec(rawUrl)?.[0] ?? '';
       const candidate = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
       try {
@@ -147,8 +147,8 @@ function sanitizeStoredText(value: string): string {
         return '[REDACTED_URL]';
       }
     })
-    .replace(/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|csrf|xsrf)(\\s*[:=]\\s*)[^\\s,;]+/giu, '$1$2[REDACTED]')
-    .replace(/[\\u0000-\\u001f\\u007f]/gu, ' ');
+    .replace(/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|csrf|xsrf)(\s*[:=]\s*)[^\s,;]+/giu, '$1$2[REDACTED]')
+    .replace(/[\u0000-\u001f\u007f]/gu, ' ');
   return sanitized.slice(0, 4000);
 }
 
