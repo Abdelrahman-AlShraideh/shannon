@@ -69,12 +69,12 @@ export async function runBlackboxAssessment(
     : mergeCrawlResults(httpCrawl, options.browserCrawl);
   if (options.agent) {
     crawl = await runBlackboxSecurityAgent(crawl, scope, options.agent, {
-      timeoutMs: options.timeoutMs,
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
       minRequestIntervalMs: Math.max(1000, options.minRequestIntervalMs ?? 0),
       maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
-      signal: options.signal,
-      headers: options.headers,
-      cookies: options.cookies,
+      ...(options.signal !== undefined && { signal: options.signal }),
+      ...(options.headers !== undefined && { headers: options.headers }),
+      ...(options.cookies !== undefined && { cookies: options.cookies }),
     }, request);
   }
   if (options.probeReflections) {
