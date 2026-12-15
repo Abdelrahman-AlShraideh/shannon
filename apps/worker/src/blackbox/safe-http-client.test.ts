@@ -345,10 +345,16 @@ describe('Safe HTTP Client', () => {
     };
 
     await client('https://example.com/', multiHostScope, {
-      headers: { Authorization: 'Bearer test-token' },
+      headers: {
+        Authorization: 'Bearer test-token',
+        'User-Agent': 'HackerOne/researcher-handle',
+        'X-HackerOne': 'researcher-handle',
+      },
     });
 
     assert.equal(observed[0]?.headers?.authorization, 'Bearer test-token');
+    assert.equal(observed[0]?.headers?.['user-agent'], 'HackerOne/researcher-handle');
+    assert.equal(observed[0]?.headers?.['x-hackerone'], 'researcher-handle');
     assert.deepEqual(observed[1]?.headers, {});
   });
 
