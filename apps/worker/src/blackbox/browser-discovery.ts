@@ -172,7 +172,7 @@ function parseCliResult(stdout: string, startUrl: string, scope: BlackboxScope):
   const failures: CrawlFailure[] = value.failures.flatMap(rawFailure => {
     if (!isRecord(rawFailure)) return [];
     const url = safeBrowserUrl(rawFailure.url, origin);
-    if (!url) return [];
+    if (!url || !validateTargetUrl(url, scope).allowed) return [];
     const code = typeof rawFailure.code === 'string' && /^[A-Z0-9_]{1,64}$/u.test(rawFailure.code)
       ? rawFailure.code
       : 'BROWSER_NAVIGATION_FAILED';
