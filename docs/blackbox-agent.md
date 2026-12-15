@@ -70,6 +70,8 @@ For an authorized authenticated assessment, create a local JSON file containing 
 ```json
 {
   "Authorization": "Bearer REPLACE_WITH_TEST_TOKEN",
+  "User-Agent": "HackerOne/YOUR_HANDLE",
+  "X-HackerOne": "YOUR_HANDLE",
   "Cookie": "session=REPLACE_WITH_TEST_SESSION"
 }
 ```
@@ -85,7 +87,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-auth-results
 ```
 
-Only a small allowlist of authentication/CSRF headers is accepted. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI validates the target against the scope file before opening credential files. Scope and header files must be regular files under real, non-symlink parent directories; file symlinks and POSIX group/other permissions are rejected. Common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped for every crawl, even without authentication, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
+Only a small allowlist of authentication/CSRF headers is accepted, along with `User-Agent` and `X-HackerOne` for programs that require researcher identification. For HackerOne programs, set those values exactly as the program policy specifies. Headers are sent only over HTTPS and only to the original origin; they are dropped on cross-origin redirects and HTTPS-to-HTTP redirects. The CLI validates the target against the scope file before opening credential files. Scope and header files must be regular files under real, non-symlink parent directories; file symlinks and POSIX group/other permissions are rejected. Common state-changing URL paths (such as logout, delete, checkout, and transfer) are skipped for every crawl, even without authentication, and a matching starting URL is rejected. The CLI rejects header files with group/other permissions on POSIX systems. Header values are not written to reports or sent to AI triage. The local filename blackbox-headers.json is ignored by Git.
 
 ## Run Blackbox inside the Shannon Temporal workflow
 
