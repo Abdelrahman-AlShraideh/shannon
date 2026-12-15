@@ -72,11 +72,14 @@ export function analyzeParameterInventory(crawl: CrawlResult): ParameterInventor
   }
 
   return [...entries.entries()]
-    .map(([key, value]) => ({
-      name: key.startsWith('sensitive:') ? '[REDACTED]' : key.slice(key.indexOf(':') + 1),
-      category: value.category,
-      occurrences: value.occurrences,
-      referenceCount: value.references.size,
-    }))
+    .map(([key, value]) => {
+      const normalizedName = key.slice(key.indexOf(':') + 1);
+      return {
+        name: normalizedName === '[redacted]' ? '[REDACTED]' : normalizedName,
+        category: value.category,
+        occurrences: value.occurrences,
+        referenceCount: value.references.size,
+      };
+    })
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
 }
