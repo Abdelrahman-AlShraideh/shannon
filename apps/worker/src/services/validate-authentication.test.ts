@@ -1,0 +1,69 @@
+import { chmod, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import type { ActivityLogger } from '../types/activity-logger.js';
+import { verifySavedAuthState } from './validate-authentication.js';
+
+const logger = { info: () => undefined } as unknown as ActivityLogger;
+const validState = JSON.stringify({
+  cookies: [{ name: 'session', value: 'test-session', domain: 'example.com', path: '/', expires: -1, secure: true }],
+  origins: [{ origin: 'https://example.com', localStorage: [] }],
+});
+
+describe('Playwright authentication state verification', () => {
+  it('opens a regular state file without following symlinks and makes it private', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-'));
+    const statePath = path.join(directory, 'auth-state.json');
+    try {
+      await writeFile(statePath, validState, { mode: 0o644 });
+      const result = await verifySavedAuthState(statePath, logger);
+
+      assert.equal(result.ok, true);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(statePath)).mode & 0o777, 0o600);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects symlinked state files', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-link-'));
+    const statePath = path.join(directory, 'auth-state.json');
+    const linkPath = path.join(directory, 'auth-state-link.json');
+    try {
+      await writeFile(statePath, validState, { mode: 0o600 });
+      await symlink(statePath, linkPath);
+      const result = await verifySavedAuthState(linkPath, logger);
+      assert.equal(result.ok, false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects oversized, malformed, and incomplete storage states without exposing contents', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-invalid-'));
+    const oversizedPath = path.join(directory, 'oversized.json');
+    const malformedPath = path.join(directory, 'malformed.json');
+    const incompletePath = path.join(directory, 'incomplete.json');
+    try {
+      await writeFile(oversizedPath, 'x'.repeat(1_000_001), { mode: 0o600 });
+      await writeFile(malformedPath, '{"private-secret":', { mode: 0o600 });
+      await writeFile(incompletePath, JSON.stringify({ cookies: [] }), { mode: 0o600 });
+
+      const oversized = await verifySavedAuthState(oversizedPath, logger);
+      const malformed = await verifySavedAuthState(malformedPath, logger);
+      const incomplete = await verifySavedAuthState(incompletePath, logger);
+
+      assert.equal(oversized.ok, false);
+      assert.equal(malformed.ok, false);
+      assert.equal(incomplete.ok, false);
+      assert.ok(!JSON.stringify([oversized, malformed, incomplete]).includes('private-secret'));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
