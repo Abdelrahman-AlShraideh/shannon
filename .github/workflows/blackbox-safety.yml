@@ -50,7 +50,10 @@ jobs:
         run: node --test apps/worker/dist/blackbox/*.test.js apps/worker/dist/services/validate-authentication.test.js apps/worker/dist/temporal/blackbox-authorization.test.js
 
       - name: Smoke-test blackbox CLI help
-        run: node apps/worker/dist/blackbox/cli.js --help | grep -F -- '--discover-openapi'
+        run: |
+          help="$(node apps/worker/dist/blackbox/cli.js --help)"
+          printf '%s\\n' "$help" | grep -F -- '--discover-openapi'
+          printf '%s\\n' "$help" | grep -F -- '--max-duration-ms'
 
       - name: Smoke-test Temporal Blackbox option
         run: |
