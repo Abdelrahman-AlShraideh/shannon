@@ -59,6 +59,19 @@ function isChoice(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function sanitizeModelText(value: string, maxLength: number): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
+    .replace(/(bearer\s+)[^\s,;]+/giu, '$1[REDACTED]')
+    .replace(/((?:token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|credential|csrf|xsrf)\s*[:=]\s*)[^\s,;]+/giu, '$1[REDACTED]')
+    .replace(/https?:\/\/[^\s"'<>]+/giu, rawUrl => {
+      const trailing = /[),.;]+$/u.exec(rawUrl)?.[0] ?? '';
+      const candidate = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
+      return redactUrl(candidate) + trailing;
+    })
+    .slice(0, maxLength);
+}
+
 const SENSITIVE_PATH_MARKERS = new Set([
   'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
   'magic-link', 'verify', 'verification', 'token', 'access-token',
@@ -171,13 +184,13 @@ function parseHypotheses(
 
     return {
       id: `ai-hypothesis-${index + 1}`,
-      title,
+      title: sanitizeModelText(title, 180),
       category: category as AiHypothesisCategory,
       severity: severity as AiHypothesisSeverity,
       confidence: confidence as AiHypothesisConfidence,
-      rationale,
-      evidenceUrls: evidenceUrls as string[],
-      safeVerification,
+      rationale: sanitizeModelText(rationale, 1200),
+      evidenceUrls: (evidenceUrls as string[]).map(redactUrl),
+      safeVerification: sanitizeModelText(safeVerification, 1200),
       status: 'hypothesis',
     };
   });
