@@ -60,7 +60,7 @@ function browserScopeAllowsPath(
     const output = new Set<string>();
     let current = input;
     for (let depth = 0; depth < 4; depth++) {
-      const normalized = current.replace(/\\\\/gu, '/').replace(/\\/{2,}/gu, '/');
+      const normalized = current.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/');
       const trailingSlash = normalized.endsWith('/');
       const segments: string[] = [];
       for (const segment of normalized.split('/')) {
@@ -80,7 +80,7 @@ function browserScopeAllowsPath(
     return [...output];
   };
   const matches = (candidate: string, prefix: string): boolean => {
-    const normalizedPrefix = prefix.replace(/\\\\/gu, '/').replace(/\\/{2,}/gu, '/').replace(/\\/+$/u, '').toLowerCase();
+    const normalizedPrefix = prefix.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/').replace(/\/+$/u, '').toLowerCase();
     const value = candidate.toLowerCase();
     return value === normalizedPrefix ||
       value.startsWith(normalizedPrefix === '' ? '/' : normalizedPrefix + '/') ||
