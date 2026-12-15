@@ -352,11 +352,21 @@ describe('Safe HTTP Client', () => {
       return response();
     }, resolver);
 
+    const deeplyEncodedPath = Array.from({ length: 5 }).reduce(
+      value => encodeURIComponent(value),
+      '/logout',
+    );
+    const deeplyEncodedAction = Array.from({ length: 4 }).reduce(
+      value => encodeURIComponent(value),
+      'delete',
+    );
     for (const url of [
       'https://example.com/logout',
       'https://example.com/%256cogout',
       'https://example.com/foo%2F..%2Flogout',
       'https://example.com/?action=%256c%6fgout',
+      `https://example.com/${deeplyEncodedPath}`,
+      `https://example.com/?action=${deeplyEncodedAction}`,
     ]) {
       await assert.rejects(
         client(url, scope, {
