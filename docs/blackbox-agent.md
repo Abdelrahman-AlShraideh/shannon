@@ -151,7 +151,7 @@ Outputs are written under the workspace deliverables directory at `blackbox/repo
 
 ## Reuse Playwright authentication cookies
 
-The standalone CLI can replay the cookie portion of a Playwright `storageState` file created during an authorized login:
+The standalone CLI can replay matching cookies for HTTP crawling. Add `--browser-discovery` to also run bounded same-origin Playwright discovery and restore the target origin's localStorage in an isolated browser context:
 
 ```bash
 chmod 600 ./auth-state.json
@@ -159,12 +159,13 @@ pnpm blackbox --url https://staging.example.com \
   --scope ./my-scope.json \
   --confirm-authorized \
   --storage-state-file ./auth-state.json \
+  --browser-discovery \
   --out ./blackbox-auth-results
 ```
 
-The loader rejects symlinks in every parent path component, symlink/non-regular files, files larger than 1 MB, and POSIX files with group/other permissions. Cookie path matching observes segment boundaries (so `/account` does not match `/accounting`). Only the Playwright `cookies` array is consumed; `origins` and localStorage are intentionally ignored, and partitioned cookies are skipped because the HTTP crawler cannot reproduce the browser's top-level-site partition context. Cookie name/value/domain/path/expiry/secure attributes are checked (values must use valid cookie-octets), and matching cookies are recalculated for every request and redirect. Cookie replay is restricted to the original HTTPS origin; cookies are never forwarded to another origin. Common state-changing path exclusions remain enabled for authenticated and unauthenticated crawls. Do not combine this option with a `Cookie` header in `--headers-file`.
+The loader rejects symlinks in every parent path component, symlink/non-regular files, files larger than 1 MB, and POSIX files with group/other permissions. Cookie path matching observes segment boundaries (so `/account` does not match `/accounting`). For HTTP requests, only the Playwright `cookies` array is consumed, and partitioned cookies are skipped because the HTTP client cannot reproduce the browser's top-level-site partition context. With `--browser-discovery`, the CLI creates a private temporary state file containing only cookies applicable to the exact target host and localStorage entries for the exact target origin, invokes bounded Playwright discovery, then removes the temporary file. Browser requests remain same-origin and read-only; forms are observed but never submitted, links are not clicked, and the browser's request/page/time limits apply. Cookie name/value/domain/path/expiry/secure attributes are checked (values must use valid cookie-octets), and matching cookies are recalculated for every request and redirect. Cookie replay is restricted to the original HTTPS origin; cookies are never forwarded to another origin. Common state-changing path exclusions remain enabled for authenticated and unauthenticated crawls. Do not combine this option with a `Cookie` header in `--headers-file`.
 
-This is HTTP cookie replay, not browser automation: it does not execute JavaScript, restore localStorage, or reproduce browser-only session behavior. If the application stores its authentication token only in localStorage or requires browser interaction, use Shannon's existing browser-driven authentication workflow instead.
+Without `--browser-discovery`, this is HTTP cookie replay and does not execute JavaScript or restore localStorage. The optional browser mode requires the `playwright-cli` executable available to the worker environment; if unavailable or if navigation fails, the assessment records a generic browser-discovery failure and continues with HTTP discovery.
 
 ## Optional AI triage
 
