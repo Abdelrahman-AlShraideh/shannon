@@ -198,7 +198,7 @@ export function createCodexCliFetch(
     throw new Error('Codex CLI provider options are invalid.');
   }
 
-  return async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  return async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     if (init?.method !== undefined && init.method.toUpperCase() !== 'POST') {
       return new Response('Method not allowed.', { status: 405 });
     }
@@ -220,7 +220,7 @@ export function createCodexCliFetch(
         timeoutMs,
         maxOutputBytes,
         ...(options.model !== undefined && { model: options.model }),
-        ...(init.signal !== undefined && { signal: init.signal }),
+        ...(init.signal !== undefined && init.signal !== null && { signal: init.signal }),
       });
       return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
         status: 200,
