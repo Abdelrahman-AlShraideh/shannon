@@ -431,6 +431,20 @@ export function createSafeHttpClient(
     }
     const deadlineAt = Date.now() + timeoutMs;
     let timeoutTimer: NodeJS.Timeout | undefined;
+    let rejectAbort: (reason: Error) => void = () => undefined;
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      rejectAbort = reject;
+    });
+    const onControllerAbort = (): void => {
+      const reason = controller.signal.reason;
+      rejectAbort(
+        reason instanceof Error
+          ? reason
+          : new SafeHttpError('REQUEST_FAILED', 'HTTP operation was cancelled.'),
+      );
+    };
+    controller.signal.addEventListener('abort', onControllerAbort, { once: true });
+    if (controller.signal.aborted) onControllerAbort();
 
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timeoutTimer = setTimeout(() => {
@@ -470,6 +484,7 @@ export function createSafeHttpClient(
         const validation = await Promise.race([
           validateTarget(currentUrl, scope, resolver),
           timeoutPromise,
+          abortPromise,
         ]);
 
         // DNS resolution may finish after the deadline. Never allow a late
@@ -585,9 +600,10 @@ export function createSafeHttpClient(
     };
 
     try {
-      return await Promise.race([operation(), timeoutPromise]);
+      return await Promise.race([operation(), timeoutPromise, abortPromise]);
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      controller.signal.removeEventListener('abort', onControllerAbort);
       options.signal?.removeEventListener('abort', externalAbort);
     }
   };
