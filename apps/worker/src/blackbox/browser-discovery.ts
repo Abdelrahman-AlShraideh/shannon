@@ -1,6 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 import type { CrawlFailure, CrawlResult, CrawledPage, DiscoveredReference, DiscoveredReferenceKind } from './crawler.js';
 import { isPotentiallyStateChangingUrl } from './safe-http-client.js';
@@ -20,14 +21,23 @@ export type PlaywrightCliRunner = (
   args: readonly string[],
   timeoutMs: number,
   signal?: AbortSignal,
+  outputDirectory?: string,
 ) => Promise<string>;
 
-function defaultCliRunner(args: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
+function defaultCliRunner(
+  args: readonly string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+  outputDirectory?: string,
+): Promise<string> {
   return execFile('playwright-cli', [...args], {
     timeout: timeoutMs,
     maxBuffer: 2_000_000,
     windowsHide: true,
     ...(signal !== undefined && { signal }),
+    ...(outputDirectory !== undefined && {
+      env: { ...process.env, PLAYWRIGHT_MCP_OUTPUT_DIR: outputDirectory },
+    }),
   }).then(result => result.stdout);
 }
 
@@ -169,7 +179,12 @@ export async function discoverWithPlaywright(
     if (options.signal?.aborted) throw new Error('Browser discovery was cancelled.');
     const remaining = maxDurationMs - (Date.now() - startedAt);
     if (remaining <= 0) throw new Error('Browser discovery exceeded its total time limit.');
-    return runCli([sessionArg, ...args], Math.min(timeoutMs, remaining), options.signal);
+    return runCli(
+      [sessionArg, ...args],
+      Math.min(timeoutMs, remaining),
+      options.signal,
+      path.dirname(storageStateFile),
+    );
   };
 
   try {
