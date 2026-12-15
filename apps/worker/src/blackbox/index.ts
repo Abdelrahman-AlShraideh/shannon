@@ -1,4 +1,9 @@
 export {
+  discoverWithPlaywright,
+  type BrowserDiscoveryOptions,
+  type PlaywrightCliRunner,
+} from './browser-discovery.js';
+export {
   validateTargetUrl,
   type BlackboxScope,
   type ScopeDecision,
