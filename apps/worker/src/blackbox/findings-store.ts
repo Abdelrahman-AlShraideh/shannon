@@ -157,6 +157,10 @@ function fingerprint(target: string, ruleId: string, url: string): string {
 async function readStore(storePath: string): Promise<FindingStore> {
   let handle: Awaited<ReturnType<typeof open>>;
   try {
+    const parentMetadata = await lstat(path.dirname(storePath));
+    if (parentMetadata.isSymbolicLink() || !parentMetadata.isDirectory()) {
+      throw new FindingStoreError('Finding store parent path must be a real directory.');
+    }
     if (process.platform === 'win32') {
       const linkInfo = await lstat(storePath);
       if (linkInfo.isSymbolicLink()) {
@@ -223,9 +227,6 @@ async function writeStore(storePath: string, store: FindingStore): Promise<void>
   const directoryMetadata = await lstat(directory);
   if (directoryMetadata.isSymbolicLink() || !directoryMetadata.isDirectory()) {
     throw new FindingStoreError('Finding store parent path must be a real directory.');
-  }
-  if (process.platform !== 'win32' && (directoryMetadata.mode & 0o077) !== 0) {
-    throw new FindingStoreError('Finding store parent directory permissions are too broad; run chmod 700 on the directory.');
   }
   try {
     const existing = await lstat(storePath);
