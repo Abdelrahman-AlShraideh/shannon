@@ -8,6 +8,65 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export interface PlaywrightLocalStorageInventory {
+  readonly origin: string;
+  readonly keyCount: number;
+  readonly keys: readonly string[];
+}
+
+/**
+ * Inventory same-origin localStorage key names from Playwright state without
+ * returning or logging values. Cross-origin entries are ignored.
+ */
+export function parsePlaywrightLocalStorageInventory(
+  value: unknown,
+  allowedOrigin: string,
+): PlaywrightLocalStorageInventory {
+  let expectedOrigin: string;
+  try {
+    const parsedOrigin = new URL(allowedOrigin);
+    if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
+      throw new Error('unsupported origin');
+    }
+    expectedOrigin = parsedOrigin.origin;
+  } catch {
+    throw new Error('LocalStorage inventory requires a valid HTTP(S) target origin.');
+  }
+
+  if (!isRecord(value) || !Array.isArray(value.origins) || value.origins.length > 100) {
+    throw new Error('Playwright storage state origins must be an array with at most 100 entries.');
+  }
+
+  const keys = new Set<string>();
+  for (const rawOrigin of value.origins) {
+    if (!isRecord(rawOrigin) || typeof rawOrigin.origin !== 'string' || !Array.isArray(rawOrigin.localStorage)) {
+      continue;
+    }
+    let origin: string;
+    try {
+      origin = new URL(rawOrigin.origin).origin;
+    } catch {
+      continue;
+    }
+    if (origin !== expectedOrigin) continue;
+    if (rawOrigin.localStorage.length > 1000) {
+      throw new Error('Playwright localStorage inventory exceeds 1000 entries.');
+    }
+    for (const item of rawOrigin.localStorage) {
+      if (!isRecord(item) || typeof item.name !== 'string' || item.name.length === 0 || item.name.length > 256) continue;
+      // Keep names useful for inventory, but never expose values or secret-shaped names.
+      if (/token|secret|password|credential|authorization|api[-_]?key|session[-_]?id/i.test(item.name)) continue;
+      keys.add(item.name);
+    }
+  }
+
+  return {
+    origin: expectedOrigin,
+    keyCount: keys.size,
+    keys: [...keys].sort(),
+  };
+}
+
 /** Parse only the cookie portion of Playwright storageState; localStorage is intentionally ignored. */
 export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
   if (!isRecord(value) || !Array.isArray(value.cookies) || value.cookies.length > 1000) {
