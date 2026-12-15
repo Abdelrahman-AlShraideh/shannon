@@ -78,6 +78,8 @@ export {
   type SarifLog,
 } from './report.js';
 
+export { probeReflectedMarkup, type InputProbeOptions } from './input-probes.js';
+
 export {
   runBlackboxAssessment,
   type BlackboxAssessmentOptions,
