@@ -114,7 +114,7 @@ import { atomicWrite, fileExists, readJson } from '../utils/file-io.js';
 import {
   runBlackboxAssessment,
 } from '../blackbox/assessment.js';
-import { loadPlaywrightCookies, parsePlaywrightLocalStorageInventory } from '../blackbox/playwright-storage-state.js';
+import { loadPlaywrightStorageState, parsePlaywrightCookies, parsePlaywrightLocalStorageInventory } from '../blackbox/playwright-storage-state.js';
 import type { BlackboxScope } from '../blackbox/scope.js';
 import { syncFindingStore } from '../blackbox/findings-store.js';
 import { createActivityLogger } from './activity-logger.js';
@@ -1195,13 +1195,11 @@ export async function runBlackboxAssessmentActivity(
     const sessionMetadata = buildSessionMetadata(input);
     const stateFile = authStateFile(sessionMetadata);
     const hasStorageState = await fileExists(stateFile);
-    const cookies = hasStorageState ? await loadPlaywrightCookies(stateFile) : [];
-    const localStorageInventory = hasStorageState
-      ? parsePlaywrightLocalStorageInventory(
-          JSON.parse(await fs.readFile(stateFile, 'utf8')) as unknown,
-          target.origin,
-        )
-      : { origin: target.origin, keyCount: 0, keys: [] as string[] };
+    const storageState = hasStorageState ? await loadPlaywrightStorageState(stateFile) : undefined;
+    const cookies = storageState === undefined ? [] : parsePlaywrightCookies(storageState);
+    const localStorageInventory = storageState === undefined
+      ? { origin: target.origin, keyCount: 0, keys: [] as string[] }
+      : parsePlaywrightLocalStorageInventory(storageState, target.origin);
     if (hasStorageState && cookies.length === 0) {
       logger.warn('Playwright storage state contains no cookies; localStorage is not replayed by the HTTP Blackbox crawler.');
     }
