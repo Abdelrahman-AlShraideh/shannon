@@ -118,7 +118,7 @@ export function analyzeSecurityHeaders(
         title: 'CSP does not explicitly disable object content',
         severity: 'low',
         evidence: directives.has('object-src')
-          ? `object-src is set to: ${(directives.get('object-src') ?? []).join(' ')}`
+          ? 'An object-src directive was present but did not explicitly disable object content.'
           : 'No object-src directive was present.',
         recommendation: "Set object-src 'none' unless legacy object content is required.",
       });
@@ -141,7 +141,7 @@ export function analyzeSecurityHeaders(
       title: 'X-Content-Type-Options is missing or not set to nosniff',
       severity: 'low',
       evidence: xContentType
-        ? `Observed value: ${xContentType}`
+        ? 'X-Content-Type-Options was present but was not set to nosniff.'
         : 'No X-Content-Type-Options response header was present.',
       recommendation: 'Set X-Content-Type-Options: nosniff.',
     });
