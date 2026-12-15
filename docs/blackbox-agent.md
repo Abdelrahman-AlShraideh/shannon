@@ -25,12 +25,13 @@ const scope: BlackboxScope = {
   allowedHosts: ['staging.example.com', 'api.staging.example.com'],
   excludedHosts: [],
   allowedPorts: [443],
+  allowedPaths: ['/api/v1/status-lists'],
   excludedPorts: [],
   excludedPaths: ['/logout', '/admin/delete'],
 };
 ```
 
-Host entries must be explicit. Do not add a wildcard such as `*.example.com`.
+Host entries must be explicit. Do not add a wildcard such as `*.example.com`. When an asset is limited to a URL path, set `allowedPaths`; all other paths on that host are rejected. The allowlist uses path-segment boundaries, so `/api/v1` includes `/api/v1/items` but not `/api/v10`.
 
 ## Run the current experimental assessment
 
