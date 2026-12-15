@@ -26,6 +26,8 @@ describe('Transport security observations', () => {
     const finding = findings.find(item => item.id === 'mixed-content-script-reference');
     assert.ok(finding);
     assert.ok(!finding.evidence.includes('secret'));
+    assert.match(finding.evidence, /http:\/\/cdn\.example\.com/);
+    assert.ok(!finding.evidence.includes('/app.js'));
   });
 
   it('detects HTTP form actions without submitting the form', () => {
@@ -43,6 +45,8 @@ describe('Transport security observations', () => {
     const finding = findings.find(item => item.id === 'insecure-http-form-action');
     assert.ok(finding);
     assert.ok(!finding.evidence.includes('secret'));
+    assert.match(finding.evidence, /http:\/\/example\.com/);
+    assert.ok(!finding.evidence.includes('/login'));
   });
 
   it('does not flag HTTPS-only references', () => {
