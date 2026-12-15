@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { ActivityLogger } from '../types/activity-logger.js';
-import { restrictSavedAuthStatePermissions, verifySavedAuthState } from './validate-authentication.js';
+import { restrictSavedAuthStatePermissions, runWithRestrictedSavedAuthState, verifySavedAuthState } from './validate-authentication.js';
 
 const logger = { info: () => undefined } as unknown as ActivityLogger;
 const validState = JSON.stringify({
@@ -20,6 +20,25 @@ describe('Playwright authentication state verification', () => {
     try {
       await writeFile(statePath, validState, { mode: 0o644 });
       assert.equal(await restrictSavedAuthStatePermissions(statePath), true);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(statePath)).mode & 0o777, 0o600);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('restricts session files when browser automation throws', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-thrown-login-'));
+    const statePath = path.join(directory, 'auth-state.json');
+    try {
+      await writeFile(statePath, validState, { mode: 0o644 });
+      await assert.rejects(
+        runWithRestrictedSavedAuthState(statePath, async () => {
+          throw new Error('simulated browser executor failure');
+        }),
+        /simulated browser executor failure/,
+      );
       if (process.platform !== 'win32') {
         assert.equal((await stat(statePath)).mode & 0o777, 0o600);
       }
