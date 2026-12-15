@@ -1,7 +1,7 @@
 import type { CrawlResult } from './crawler.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
 import type { AiTriageResult } from './ai-triage.js';
-import { analyzeParameterInventory, type ParameterInventoryEntry } from './parameter-analysis.js';
+import { analyzeParameterInventory, sanitizeParameterName, type ParameterInventoryEntry } from './parameter-analysis.js';
 
 export interface BlackboxReportFinding extends HeaderFinding {
   readonly url: string;
@@ -68,7 +68,6 @@ export interface SarifLog {
   }];
 }
 
-const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
 const SENSITIVE_PATH_MARKERS = new Set([
   'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
   'magic-link', 'verify', 'verification', 'token', 'access-token',
@@ -83,7 +82,7 @@ function redactUrl(rawUrl: string): string {
       url.search = '';
       for (const [key] of queryEntries) {
         url.searchParams.append(
-          SENSITIVE_QUERY_KEY.test(key) ? '[REDACTED]' : key,
+          sanitizeParameterName(key),
           '[REDACTED]',
         );
       }
@@ -156,7 +155,7 @@ export function createBlackboxReport(
       url: redactUrl(reference.url),
       ...(reference.parameters !== undefined && {
         parameters: reference.parameters.map(parameter =>
-          SENSITIVE_QUERY_KEY.test(parameter) ? '[REDACTED]' : parameter,
+          sanitizeParameterName(parameter),
         ),
       }),
     })),
