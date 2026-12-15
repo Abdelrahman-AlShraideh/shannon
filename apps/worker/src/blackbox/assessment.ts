@@ -18,6 +18,7 @@ import type { AiTriageProvider, AiTriageResult } from './ai-triage.js';
 export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
   readonly aiTriageProvider?: AiTriageProvider;
+  readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
 }
 
 export interface BlackboxAssessmentResult {
@@ -74,6 +75,7 @@ export async function runBlackboxAssessment(
     options.generatedAt,
     aiTriage,
     aiTriageError,
+    options.localStorageInventory,
   );
 
   return {
