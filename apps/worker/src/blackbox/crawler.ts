@@ -12,6 +12,7 @@ export interface CrawlOptions {
   readonly timeoutMs?: number;
   readonly maxDurationMs?: number;
   readonly maxResponseBytes?: number;
+  readonly signal?: AbortSignal;
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
   readonly discoverScripts?: boolean;
@@ -246,6 +247,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     timeoutMs: options.timeoutMs ?? 10_000,
     maxDurationMs: options.maxDurationMs ?? 120_000,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
+    signal: options.signal,
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
     discoverScripts: options.discoverScripts ?? false,
@@ -355,6 +357,9 @@ export async function crawlTarget(
 
   const crawlDeadlineAt = Date.now() + limits.maxDurationMs;
   const requestWithinBudget: SafeRequest = async (url, requestScope, requestOptions) => {
+    if (limits.signal?.aborted) {
+      throw new Error('Crawl was cancelled by the caller.');
+    }
     const remainingMs = crawlDeadlineAt - Date.now();
     if (remainingMs <= 0) {
       throw new Error('Crawl exceeded its total duration limit.');
@@ -362,6 +367,7 @@ export async function crawlTarget(
     const requestedTimeoutMs = requestOptions?.timeoutMs ?? limits.timeoutMs;
     return request(url, requestScope, {
       ...requestOptions,
+      ...(limits.signal !== undefined && { signal: limits.signal }),
       timeoutMs: Math.min(requestedTimeoutMs, remainingMs),
     });
   };
