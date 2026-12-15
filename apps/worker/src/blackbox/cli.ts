@@ -182,7 +182,7 @@ A non-observed disposition requires an analyst note.
   --help                       Show this help
 
 Only use against assets you own or are explicitly authorized to assess.
-The current version performs bounded scope-aware discovery, passive security checks, and optional AI triage; it does not verify or exploit vulnerabilities.
+The current version performs bounded discovery and low-impact checks. AI-planned checks do not execute exploits or confirm security impact.
 `);
 }
 
