@@ -241,7 +241,7 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
 function isPotentiallyStateChangingUrl(rawUrl: string): boolean {
   try {
     const url = new URL(rawUrl);
-    const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;_-]|$)/iu;
+    const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;._-]|$)/iu;
     let pathname = url.pathname;
     let pathDecodingComplete = false;
     for (let depth = 0; depth < 4; depth++) {
