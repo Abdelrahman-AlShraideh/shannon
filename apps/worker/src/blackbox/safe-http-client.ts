@@ -90,6 +90,8 @@ const MAX_RESPONSE_BYTES = 10_000_000;
 const MAX_REDIRECTS = 10;
 const ALLOWED_AUTH_HEADERS = new Set([
   'authorization', 'cookie', 'x-api-key', 'x-auth-token', 'x-csrf-token', 'x-xsrf-token',
+  // Required by some coordinated disclosure programs to identify authorized research traffic.
+  'user-agent', 'x-hackerone',
 ]);
 
 const requestOnce: SafeHttpTransport = (
