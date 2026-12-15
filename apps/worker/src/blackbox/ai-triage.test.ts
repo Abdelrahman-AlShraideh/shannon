@@ -71,6 +71,33 @@ describe('OpenAI-compatible AI triage', () => {
     assert.equal(result.hypotheses[0]?.status, 'hypothesis');
   });
 
+  it('redacts credential-shaped text echoed by the AI provider', async () => {
+    const provider = createOpenAiCompatibleTriage({
+      apiKey: 'test-api-key',
+      model: 'test-model',
+    }, async () => completion(JSON.stringify({
+      hypotheses: [{
+        title: 'Review auth boundary Bearer private-title-token',
+        category: 'authorization',
+        severity: 'low',
+        confidence: 'low',
+        rationale: 'token=private-rationale-token. See https://example.com/reset/private-path?api_key=private-url-secret#access_token=private-fragment.',
+        evidenceUrls: ['https://example.com/?access_token=%5BREDACTED%5D'],
+        safeVerification: 'Use a test account with Bearer private-verification-token.',
+      }],
+    })));
+
+    const result = await provider.analyze(crawl);
+    const serialized = JSON.stringify(result);
+
+    assert.ok(!serialized.includes('private-title-token'));
+    assert.ok(!serialized.includes('private-rationale-token'));
+    assert.ok(!serialized.includes('private-url-secret'));
+    assert.ok(!serialized.includes('private-fragment'));
+    assert.ok(!serialized.includes('private-verification-token'));
+    assert.ok(serialized.includes('[REDACTED]'));
+  });
+
   it('removes URL credentials fragments and secret-shaped paths from AI evidence', async () => {
     let requestBody = '';
     const sensitiveCrawl: CrawlResult = {
