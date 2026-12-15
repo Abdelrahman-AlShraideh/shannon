@@ -1189,6 +1189,7 @@ export async function runBlackboxAssessmentActivity(
       maxResponseBytes: 1_000_000,
       discoverSitemaps: true,
       discoverScripts: true,
+      probeOptions: true,
       ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
       ...(cookies.length > 0 && { cookies }),
     });
