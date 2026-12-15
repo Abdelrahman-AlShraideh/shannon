@@ -1,4 +1,4 @@
-import { mkdtemp, rm, chmod, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, chmod, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -44,6 +44,23 @@ describe('Playwright storage-state cookie parsing', () => {
     assert.throws(() => parsePlaywrightStorageState({ cookies: [{}] }), /invalid shape/);
     assert.throws(() => parsePlaywrightStorageState({ cookies: Array(1001).fill({}) }), /at most 1000/);
     assert.throws(() => parsePlaywrightStorageState([]), /cookies array/);
+  });
+
+  it('rejects symlinked ancestor directories for storage-state files', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'playwright-state-parent-link-'));
+    const realDirectory = path.join(directory, 'real');
+    const nestedDirectory = path.join(realDirectory, 'nested');
+    const linkedDirectory = path.join(directory, 'linked');
+    const realFile = path.join(nestedDirectory, 'state.json');
+    const linkedFile = path.join(linkedDirectory, 'nested', 'state.json');
+    try {
+      await mkdir(nestedDirectory, { recursive: true });
+      await writeFile(realFile, JSON.stringify({ cookies: [] }), { mode: 0o600 });
+      await symlink(realDirectory, linkedDirectory, 'dir');
+      await assert.rejects(loadPlaywrightCookies(linkedFile), /parent path/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('loads only private regular files and rejects symlinks', async () => {
