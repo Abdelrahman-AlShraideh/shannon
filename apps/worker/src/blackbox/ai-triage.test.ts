@@ -77,7 +77,7 @@ describe('OpenAI-compatible AI triage', () => {
       ...crawl,
       pages: [{
         ...crawl.pages[0]!,
-        contentType: 'text/html\\r\\nX-Secret: private-secret',
+        contentType: 'text/html\r\nX-Secret: private-secret',
       }],
     };
     const provider = createOpenAiCompatibleTriage({
