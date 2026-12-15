@@ -1226,6 +1226,7 @@ export async function runBlackboxAssessmentActivity(
       discoverScripts: true,
       discoverOpenApi: true,
       probeOptions: true,
+      localStorageInventory,
       ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
       ...(cookies.length > 0 && { cookies }),
     });
