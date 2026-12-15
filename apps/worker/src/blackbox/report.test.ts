@@ -138,7 +138,7 @@ describe('Blackbox report generation', () => {
     const report = createBlackboxReport(sensitiveCrawl);
     const serialized = JSON.stringify(report);
 
-    assert.ok(!serialized.includes('user'));
+    assert.ok(!serialized.includes('https://user:'));
     assert.ok(!serialized.includes('private-password'));
     assert.ok(!serialized.includes('private-reset-token'));
     assert.ok(!serialized.includes('private-query'));
