@@ -697,9 +697,26 @@ export async function crawlTarget(
     }
 
     if (openApiReferences.size > 0) {
+      const mergedReferences = new Map<string, DiscoveredReference>();
+      for (const reference of [...pages[0]!.references, ...openApiReferences.values()]) {
+        const key = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
+        const previous = mergedReferences.get(key);
+        if (!previous) {
+          mergedReferences.set(key, reference);
+          continue;
+        }
+        const parameters = [...new Set([
+          ...(previous.parameters ?? []),
+          ...(reference.parameters ?? []),
+        ])].slice(0, 50);
+        mergedReferences.set(key, {
+          ...previous,
+          ...(parameters.length > 0 && { parameters }),
+        });
+      }
       pages[0] = {
         ...pages[0]!,
-        references: [...pages[0]!.references, ...openApiReferences.values()],
+        references: [...mergedReferences.values()],
       };
     }
   }
