@@ -65,7 +65,7 @@ describe('Playwright storage-state cookie parsing', () => {
   it('rejects oversized localStorage replay state and credentialed target origins', () => {
     assert.throws(
       () => parsePlaywrightLocalStorageForReplay({
-        origins: [{ origin: 'https://example.com', localStorage: [{ name: 'large', value: 'x'.repeat(513_000) }] }],
+        origins: [{ origin: 'https://example.com', localStorage: Array.from({ length: 9 }, (_, index) => ({ name: `large-${index}`, value: 'x'.repeat(60_000) })) }],
       }, 'https://example.com'),
       /512 KB/,
     );
