@@ -446,6 +446,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('rejects cookie replay over HTTP and blocks state-changing authenticated URLs', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let calls = 0;
     const client = createSafeHttpClient(async () => {
       calls++;
@@ -465,7 +466,7 @@ describe('Safe HTTP Client', () => {
       { code: 'AUTH_HEADERS_REQUIRE_HTTPS' },
     );
     await assert.rejects(
-      client('https://example.com/logout', scope, { cookies }),
+      client('https://example.com/logout', unfilteredScope, { cookies }),
       { code: 'STATE_CHANGING_URL_BLOCKED' },
     );
     assert.equal(calls, 0);
