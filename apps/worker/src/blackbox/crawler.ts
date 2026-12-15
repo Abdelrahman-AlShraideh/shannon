@@ -360,7 +360,7 @@ export async function crawlTarget(
   const cookiesForUrl = (rawUrl: string): readonly SafeHttpCookie[] =>
     hasCredentialsForUrl(rawUrl) ? limits.cookies : [];
   if (isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
-    throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
+    throw new Error('Crawl blocked a potentially state-changing starting URL.');
   }
 
   const queue: QueueItem[] = [{ url: startDecision.normalizedUrl, depth: 0 }];
