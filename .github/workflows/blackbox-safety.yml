@@ -54,6 +54,7 @@ jobs:
           help="$(node apps/worker/dist/blackbox/cli.js --help)"
           printf '%s\\n' "$help" | grep -F -- '--discover-openapi'
           printf '%s\\n' "$help" | grep -F -- '--browser-discovery'
+          printf '%s\\n' "$help" | grep -F -- '--ai-provider'
           printf '%s\\n' "$help" | grep -F -- '--max-duration-ms'
 
       - name: Smoke-test Temporal Blackbox option
