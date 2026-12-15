@@ -1213,6 +1213,7 @@ export async function runBlackboxAssessmentActivity(
       maxPages: 25,
       maxDepth: 2,
       timeoutMs: 10_000,
+      maxDurationMs: 300_000,
       maxResponseBytes: 1_000_000,
       discoverSitemaps: true,
       discoverScripts: true,
