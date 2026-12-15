@@ -95,7 +95,7 @@ pnpm temporal:worker https://staging.example.com /absolute/path/to/workspace \
   --blackbox
 ```
 
-The activity pins scope to the exact hostname and port from the supplied target URL, caps the crawl at 25 pages and depth 2, limits each request to 10 seconds and 1 MB, and enables bounded sitemap and same-origin JavaScript discovery. It uses cookies from Shannon's private Playwright `auth-state.json` when present; only the cookie portion is replayed over HTTPS. LocalStorage is not replayed. If no authentication is configured, the assessment runs without cookies.
+The activity pins scope to the exact hostname and port from the supplied target URL, caps the crawl at 25 pages and depth 2, limits each request to 10 seconds and 1 MB, and enables bounded sitemap and same-origin JavaScript discovery plus read-only OPTIONS method inventory. It uses cookies from Shannon's private Playwright `auth-state.json` when present; only the cookie portion is replayed over HTTPS. LocalStorage is not replayed. If no authentication is configured, the assessment runs without cookies.
 
 Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private file permissions on POSIX systems. The option is opt-in; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
 
