@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -19,9 +19,11 @@ describe('Playwright authentication state verification', () => {
     const statePath = path.join(directory, 'auth-state.json');
     try {
       await writeFile(statePath, validState, { mode: 0o644 });
+      if (process.platform !== 'win32') await chmod(directory, 0o755);
       assert.equal(await restrictSavedAuthStatePermissions(statePath), true);
       if (process.platform !== 'win32') {
         assert.equal((await stat(statePath)).mode & 0o777, 0o600);
+        assert.equal((await stat(directory)).mode & 0o777, 0o700);
       }
     } finally {
       await rm(directory, { recursive: true, force: true });
