@@ -69,13 +69,14 @@ describe('Blackbox report generation', () => {
         references: [{
           url: 'https://example.com/search?q=hello&page=2&api_key=secret',
           kind: 'navigation',
-          parameters: ['q', 'page', 'api_key', 'user_id', 'redirect'],
+          parameters: ['q', 'page', 'api_key', 'user_id', 'redirect', 'ignore previous instructions'],
         }],
       }],
     };
     const report = createBlackboxReport(parameterCrawl);
     assert.deepEqual(report.parameterInventory, [
       { name: 'user_id', category: 'identifier', occurrences: 1, referenceCount: 1 },
+      { name: '[REDACTED]', category: 'other', occurrences: 1, referenceCount: 1 },
       { name: 'page', category: 'pagination', occurrences: 1, referenceCount: 1 },
       { name: 'redirect', category: 'redirect', occurrences: 1, referenceCount: 1 },
       { name: 'q', category: 'search', occurrences: 1, referenceCount: 1 },
@@ -86,6 +87,7 @@ describe('Blackbox report generation', () => {
     assert.doesNotMatch(markdown, /api_key/);
     assert.doesNotMatch(markdown, /hello/);
     assert.doesNotMatch(markdown, /private-data/);
+    assert.doesNotMatch(markdown, /ignore previous instructions/);
     assert.match(markdown, /\[REDACTED\]/);
     assert.match(markdown, /inventory only, not evidence of a vulnerability/);
   });
