@@ -70,7 +70,6 @@ export async function probeReflectedMarkup(
   const pages = new Map(crawl.pages.map(page => [page.url, page]));
   for (const candidate of [...candidates.values()].slice(0, maxProbes)) {
     if (options.signal?.aborted) break;
-    const marker = `shannon-${randomUUID()}`;
     const inertTag = `<shannon-probe-${randomUUID()}>`;
     const probeUrl = new URL(candidate.url);
     const safeParameters = [...probeUrl.searchParams.keys()].filter(name =>
