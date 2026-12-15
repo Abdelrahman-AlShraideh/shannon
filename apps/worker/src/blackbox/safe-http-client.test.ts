@@ -518,6 +518,22 @@ describe('Safe HTTP Client', () => {
       { code: 'INVALID_AUTH_HEADERS' },
     );
 
+    for (const invalidValue of ['value,with,comma', 'value"with-quote', 'value\\with-backslash', 'unicode-☃']) {
+      await assert.rejects(
+        client('https://example.com/', scope, {
+          cookies: [{
+            name: 'session',
+            value: invalidValue,
+            domain: 'example.com',
+            path: '/',
+            expires: -1,
+            secure: true,
+          }],
+        }),
+        { code: 'INVALID_AUTH_HEADERS' },
+      );
+    }
+
     const largeCookies = Array.from({ length: 3 }, (_, index) => ({
       name: `session${index}`,
       value: 'x'.repeat(4096),
