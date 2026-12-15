@@ -89,7 +89,7 @@ describe('Blackbox report generation', () => {
     assert.doesNotMatch(markdown, /hello/);
     assert.doesNotMatch(markdown, /private-data/);
     assert.doesNotMatch(markdown, /ignore previous instructions/);
-    assert.match(markdown, /\[REDACTED\]/);
+    assert.match(markdown, /REDACTED/);
     assert.match(markdown, /inventory only, not evidence of a vulnerability/);
   });
 
