@@ -100,6 +100,37 @@ pnpm temporal:worker https://staging.example.com /absolute/path/to/workspace \
 
 The CLI requires `--confirm-authorized` whenever `--blackbox` is selected. Programmatic Temporal starts must also set `blackboxAuthorized: true`; the workflow rejects Blackbox runs without that explicit attestation. The activity pins scope to the exact hostname and port from the supplied target URL, caps the crawl at 25 pages and depth 2, applies a five-minute total crawl deadline, limits each request to 10 seconds and 1 MB, and enables bounded sitemap, same-origin JavaScript, and OpenAPI JSON discovery plus read-only OPTIONS method inventory. It loads a filtered copy of Shannon's private Playwright `auth-state.json` into an isolated browser session; only cookies whose domains match the exact target host and the same-origin localStorage entries are retained. The temporary copy is restricted to the Blackbox output directory's private permissions and removed when the activity ends. Cross-origin cookies and storage are excluded. The browser route blocks cross-origin traffic, non-read-only methods, state-changing URL patterns, and requests after its fixed request cap. Discovery follows only in-scope ordinary navigation links; it observes forms and resources without submitting forms or clicking controls. Stored values stay in the private browser context and are never reported. If no authentication is configured, discovery runs with an empty storage state.
 
+## Read-only transaction scenarios
+
+The standalone CLI accepts an optional private JSON suite for bounded sequences of explicitly listed HTTP requests:
+
+```json
+{
+  "contexts": {},
+  "scenarios": [
+    {
+      "id": "profile-read",
+      "steps": [
+        {
+          "id": "profile",
+          "method": "GET",
+          "url": "https://staging.example.com/api/profile",
+          "expectedStatusCodes": [200]
+        },
+        {
+          "id": "settings",
+          "method": "HEAD",
+          "url": "https://staging.example.com/api/settings",
+          "expectedStatusCodes": [200, 204]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Run it with `--transactions-file ./transactions.json`. The file must be private (`chmod 600` on POSIX). A suite allows at most 20 scenarios and 100 steps. It supports only GET, HEAD, and OPTIONS; each step still passes the configured host/port/path scope, DNS pinning, redirect, timeout, and state-changing URL checks. Optional authentication contexts are bound to one exact HTTPS origin. Response bodies and credential values are never written to results; only redacted URLs, methods, status codes, and generic error codes are retained in `transactions.json`. A status mismatch is labeled `needs-review`, never a confirmed vulnerability. These scenarios do not submit forms, mutate parameters, or prove exploit impact.
+
 Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private directory/file permissions on POSIX systems; symlinked ancestors are rejected. The option is opt-in and requires `--confirm-authorized` to attest that the exact target is covered by written permission; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
 
 ## Reuse Playwright authentication cookies
