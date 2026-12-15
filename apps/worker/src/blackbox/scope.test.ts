@@ -48,6 +48,23 @@ describe('Blackbox Scope Validation', () => {
     });
   });
 
+  it('enforces explicit allowed path prefixes, including encoded variants', () => {
+    const pathScoped: BlackboxScope = {
+      ...scope,
+      allowedPaths: ['/api/v1/status-lists'],
+    };
+    assert.equal(validateTargetUrl('https://example.com/api/v1/status-lists', pathScoped).allowed, true);
+    assert.equal(validateTargetUrl('https://example.com/api/v1/status-lists/metadata', pathScoped).allowed, true);
+    assert.deepEqual(validateTargetUrl('https://example.com/api/v1/users', pathScoped), {
+      allowed: false,
+      code: 'PATH_NOT_ALLOWED',
+    });
+    assert.deepEqual(validateTargetUrl('https://example.com/api/v1%2Fusers', pathScoped), {
+      allowed: false,
+      code: 'PATH_NOT_ALLOWED',
+    });
+  });
+
   it('bounds scope policy collections and path sizes', () => {
     const oversizedHosts: BlackboxScope = {
       ...scope,
