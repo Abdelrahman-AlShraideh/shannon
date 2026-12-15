@@ -1,4 +1,15 @@
 export {
+  runSafeTransactionSuite,
+  type SafeTransactionAuthContext,
+  type SafeTransactionOptions,
+  type SafeTransactionScenario,
+  type SafeTransactionScenarioResult,
+  type SafeTransactionStep,
+  type SafeTransactionStepResult,
+  type SafeTransactionSuite,
+  type SafeTransactionSuiteResult,
+} from './transaction-tests.js';
+export {
   discoverWithPlaywright,
   type BrowserDiscoveryOptions,
   type PlaywrightCliRunner,
