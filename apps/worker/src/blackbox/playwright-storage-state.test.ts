@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loadPlaywrightCookies, parsePlaywrightLocalStorageForReplay, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
+import { createPlaywrightStorageStateForOrigin, loadPlaywrightCookies, parsePlaywrightLocalStorageForReplay, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
 
 describe('Playwright storage-state cookie parsing', () => {
   it('inventories only same-origin localStorage key names and never returns values', () => {
@@ -73,6 +73,26 @@ describe('Playwright storage-state cookie parsing', () => {
       () => parsePlaywrightLocalStorageForReplay({ origins: [] }, 'https://user:pass@example.com'),
       /valid HTTP\(S\)/,
     );
+  });
+
+  it('builds browser state containing only matching, unexpired target-origin cookies and storage', () => {
+    const state = createPlaywrightStorageStateForOrigin({
+      cookies: [
+        { name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true },
+        { name: 'other', value: 'skip', domain: 'other.example', path: '/', expires: -1, secure: true },
+        { name: 'expired', value: 'skip', domain: 'example.com', path: '/', expires: 1, secure: true },
+      ],
+      origins: [
+        { origin: 'https://example.com', localStorage: [{ name: 'access_token', value: 'private-token' }] },
+        { origin: 'https://other.example', localStorage: [{ name: 'other', value: 'must-not-cross-origin' }] },
+      ],
+    }, 'https://example.com');
+
+    assert.deepEqual(state, {
+      cookies: [{ name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true }],
+      origins: [{ origin: 'https://example.com', localStorage: [{ name: 'access_token', value: 'private-token' }] }],
+    });
+    assert.doesNotMatch(JSON.stringify(state), /must-not-cross-origin/);
   });
 
   it('rejects malformed or excessive localStorage origin inventories', () => {
