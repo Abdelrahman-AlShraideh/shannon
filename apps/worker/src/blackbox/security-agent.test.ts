@@ -1,0 +1,90 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { runBlackboxSecurityAgent, type BlackboxSecurityAgent } from './security-agent.js';
+import type { CrawlResult, SafeRequest } from './crawler.js';
+import type { BlackboxScope } from './scope.js';
+
+const scope: BlackboxScope = {
+  allowedHosts: ['example.com'],
+  allowedPorts: [443],
+  allowedPaths: ['/search'],
+};
+
+function sampleCrawl(): CrawlResult {
+  return {
+    startUrl: 'https://example.com/search',
+    pages: [{
+      url: 'https://example.com/search?q=private-original-value',
+      statusCode: 200,
+      depth: 0,
+      contentType: 'text/html',
+      links: [],
+      references: [{
+        url: 'https://example.com/search?q=private-original-value',
+        kind: 'api-reference',
+        parameters: ['q'],
+      }],
+      headerFindings: [],
+    }],
+    failures: [],
+    discoveredUrls: ['https://example.com/search?q=private-original-value'],
+    sitemapUrls: [],
+    robotsDisallowedPaths: [],
+  };
+}
+
+describe('AI-planned safe Blackbox agent', () => {
+  it('validates its plan and executes only selected scoped OPTIONS and inert GET checks', async () => {
+    const agent: BlackboxSecurityAgent = {
+      planChecks: async () => [
+        { targetId: 'target-1', kind: 'options' },
+        { targetId: 'target-1', kind: 'reflected-markup' },
+        { targetId: 'unknown-target', kind: 'options' },
+      ],
+    };
+    const methods: string[] = [];
+    const request: SafeRequest = async (url, _scope, options) => {
+      const method = options?.method ?? 'GET';
+      methods.push(method);
+      if (method === 'OPTIONS') {
+        return {
+          url,
+          statusCode: 204,
+          headers: { allow: 'GET, OPTIONS, TRACE' },
+          body: Buffer.alloc(0),
+          redirects: 0,
+        };
+      }
+      const marker = new URL(url).searchParams.get('q') ?? '';
+      return {
+        url,
+        statusCode: 200,
+        headers: { 'content-type': 'text/html' },
+        body: Buffer.from(`<html>${marker}</html>`),
+        redirects: 0,
+      };
+    };
+
+    const result = await runBlackboxSecurityAgent(sampleCrawl(), scope, agent, {
+      minRequestIntervalMs: 1000,
+    }, request);
+    assert.deepEqual(methods, ['GET', 'OPTIONS']);
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'reflected-inert-markup'));
+    assert.ok(result.pages[0]?.headerFindings.some(finding => finding.id === 'potentially-sensitive-http-methods-advertised'));
+    assert.deepEqual(result.pages[0]?.allowedMethods, ['GET', 'OPTIONS', 'TRACE']);
+  });
+
+  it('discards unrecognized targets and never issues a request for an invalid plan', async () => {
+    const agent: BlackboxSecurityAgent = {
+      planChecks: async () => [{ targetId: 'invented', kind: 'options' }],
+    };
+    let called = false;
+    const request: SafeRequest = async url => {
+      called = true;
+      return { url, statusCode: 200, headers: {}, body: Buffer.alloc(0), redirects: 0 };
+    };
+    const result = await runBlackboxSecurityAgent(sampleCrawl(), scope, agent, {}, request);
+    assert.equal(called, false);
+    assert.equal(result.pages[0]?.allowedMethods, undefined);
+  });
+});
