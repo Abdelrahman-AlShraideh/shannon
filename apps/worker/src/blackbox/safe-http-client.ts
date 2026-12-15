@@ -24,6 +24,7 @@ export interface SafeHttpOptions {
   maxRedirects?: number;
   headers?: Readonly<Record<string, string>>;
   cookies?: readonly SafeHttpCookie[];
+  signal?: AbortSignal;
 }
 
 export interface SafeHttpResponse {
@@ -415,6 +416,19 @@ export function createSafeHttpClient(
     let initialOrigin: string | undefined;
     let redirects = 0;
     const controller = new AbortController();
+    const externalAbort = (): void => {
+      const reason = options.signal?.reason;
+      controller.abort(
+        reason instanceof Error
+          ? reason
+          : new SafeHttpError('REQUEST_FAILED', 'HTTP operation was cancelled.'),
+      );
+    };
+    if (options.signal?.aborted) {
+      externalAbort();
+    } else {
+      options.signal?.addEventListener('abort', externalAbort, { once: true });
+    }
     const deadlineAt = Date.now() + timeoutMs;
     let timeoutTimer: NodeJS.Timeout | undefined;
 
@@ -574,6 +588,7 @@ export function createSafeHttpClient(
       return await Promise.race([operation(), timeoutPromise]);
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      options.signal?.removeEventListener('abort', externalAbort);
     }
   };
 }
