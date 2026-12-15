@@ -160,7 +160,7 @@ export function createOpenAiCompatibleSecurityAgent(
       'open-redirect substitutes only a discovered redirect-intent parameter with a reserved .invalid URL and inspects the response Location without following it; never use generic url parameters.',
           'reflected-markup replaces existing non-sensitive query values with a unique inert custom-element marker using GET; it never executes script.',
           'input-error performs normalized baseline and fixed single-quote GET requests only for safe search/filter parameters; it detects a database error pattern in the changed response only and records a manual-review lead, never extracts data.',
-          'Do not infer vulnerabilities or propose destructive actions.'
+          'Do not infer vulnerabilities or propose destructive actions.',
           'Return at most 10 checks and prefer checks that add information beyond the supplied inventory.',
           'If there is no useful safe check, return an empty checks array.',
         ],
