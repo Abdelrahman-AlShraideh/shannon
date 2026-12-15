@@ -13,7 +13,7 @@ export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
     throw new Error('Playwright storage state must contain a cookies array with at most 1000 entries.');
   }
 
-  return value.cookies.map((raw, index) => {
+  return value.cookies.flatMap((raw, index) => {
     if (
       !isRecord(raw) ||
       typeof raw.name !== 'string' ||
@@ -26,14 +26,18 @@ export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
       throw new Error(`Playwright storage state cookie ${index + 1} has an invalid shape.`);
     }
 
-    return {
+    // Partitioned cookies depend on the browser's top-level-site partition key.
+    // The HTTP crawler cannot reproduce that context, so never replay them.
+    if (raw.partitionKey !== undefined) return [];
+
+    return [{
       name: raw.name,
       value: raw.value,
       domain: raw.domain,
       path: raw.path,
       expires: raw.expires,
       secure: raw.secure,
-    };
+    }];
   });
 }
 
