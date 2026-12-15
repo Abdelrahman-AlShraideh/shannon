@@ -120,7 +120,7 @@ async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
 }
 
 /** Read a private, bounded Playwright state file without following symlinks. */
-export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
+export async function loadPlaywrightStorageState(filePath: string): Promise<unknown> {
   if (!await hasRealDirectoryPath(path.dirname(filePath))) {
     throw new Error('Playwright storage-state parent path must contain only real directories.');
   }
@@ -173,8 +173,13 @@ export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpC
     } catch {
       throw new Error('Playwright storage-state file must contain valid JSON.');
     }
-    return parsePlaywrightStorageState(parsed);
+    return parsed;
   } finally {
     await handle.close();
   }
+}
+
+/** Load only the cookie portion of a private Playwright storage-state file. */
+export async function loadPlaywrightCookies(filePath: string): Promise<SafeHttpCookie[]> {
+  return parsePlaywrightStorageState(await loadPlaywrightStorageState(filePath));
 }
