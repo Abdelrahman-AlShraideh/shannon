@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { probeReflectedMarkup } from './input-probes.js';
+import { probeInputErrorDifferential, probeReflectedMarkup } from './input-probes.js';
 import type { CrawlResult, SafeRequest } from './crawler.js';
 import type { BlackboxScope } from './scope.js';
 
@@ -90,4 +90,57 @@ describe('bounded reflected-markup probes', () => {
     const result = await probeReflectedMarkup(crawl('https://example.com/search?q=old'), scope, {}, request);
     assert.equal(result.pages[0]?.headerFindings.length, 0);
   });
+  it('reports only a differential database error after a fixed quote variation', async () => {
+    const requests: string[] = [];
+    const privateDiagnostic = 'SQLSTATE[42S02]: Base table or view not found: private_table_name';
+    const request: SafeRequest = async (url, _scope, options) => {
+      requests.push(url);
+      assert.equal(options?.method, 'GET');
+      assert.equal(options?.followRedirects, false);
+      return {
+        url,
+        statusCode: 200,
+        headers: { 'content-type': 'application/json' },
+        body: Buffer.from(requests.length === 1 ? '{"ok":true}' : JSON.stringify({ error: privateDiagnostic })),
+        redirects: 0,
+      };
+    };
+
+    const result = await probeInputErrorDifferential(
+      crawl('https://example.com/search?q=private-original-value'),
+      scope,
+      { minRequestIntervalMs: 0 },
+      request,
+    );
+    const serialized = JSON.stringify(result);
+
+    assert.equal(requests.length, 2);
+    assert.equal(new URL(requests[0]!).searchParams.get('q'), 'shannon-probe');
+    assert.equal(new URL(requests[1]!).searchParams.get('q'), "'");
+    assert.equal(result.pages[0]?.headerFindings[0]?.id, 'possible-input-triggered-database-error');
+    assert.ok(!serialized.includes(privateDiagnostic));
+    assert.ok(!serialized.includes('private_table_name'));
+    assert.ok(!serialized.includes('private-original-value'));
+  });
+
+  it('does not report database errors already present in the normalized baseline', async () => {
+    const diagnostic = 'SQLSTATE[42S02] database error';
+    const request: SafeRequest = async url => ({
+      url,
+      statusCode: 500,
+      headers: { 'content-type': 'text/plain' },
+      body: Buffer.from(diagnostic),
+      redirects: 0,
+    });
+
+    const result = await probeInputErrorDifferential(
+      crawl('https://example.com/search?q=old'),
+      scope,
+      {},
+      request,
+    );
+
+    assert.equal(result.pages[0]?.headerFindings.length, 0);
+  });
+
 });
