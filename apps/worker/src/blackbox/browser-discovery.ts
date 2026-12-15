@@ -106,7 +106,6 @@ export async function discoverWithPlaywright(
 
     const origin = target.origin;
     const start = target.toString();
-    const stateChangingGuard = isPotentiallyStateChangingUrl.toString();
     const script = `async page => {
       const targetOrigin = ${JSON.stringify(origin)};
       const startUrl = ${JSON.stringify(start)};
