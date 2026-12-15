@@ -326,6 +326,20 @@ describe('Safe HTTP Client', () => {
     await assert.rejects(pending, /test cancellation/);
   });
 
+  it('spaces concurrent requests to respect a configured minimum interval', async () => {
+    const starts: number[] = [];
+    const client = createSafeHttpClient(async () => {
+      starts.push(Date.now());
+      return response();
+    }, resolver);
+    await Promise.all([
+      client('https://example.com/one', scope, { minRequestIntervalMs: 30 }),
+      client('https://example.com/two', scope, { minRequestIntervalMs: 30 }),
+    ]);
+    assert.equal(starts.length, 2);
+    assert.ok((starts[1] ?? 0) - (starts[0] ?? 0) >= 25);
+  });
+
   it('forwards auth headers only to the original HTTPS origin', async () => {
     const observed: Array<{ url: string; headers: Readonly<Record<string, string>> | undefined }> = [];
     const transport: SafeHttpTransport = async (target, _method, _timeout, _maxBytes, _signal, headers) => {
