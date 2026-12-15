@@ -13,7 +13,7 @@
  */
 
 import { constants } from 'node:fs';
-import { lstat, open, rm } from 'node:fs/promises';
+import { chmod, lstat, open, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { defineTool } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
@@ -250,6 +250,8 @@ export async function restrictSavedAuthStatePermissions(stateFile: string): Prom
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
       if (linkInfo.isSymbolicLink()) return false;
+    } else {
+      await chmod(path.dirname(stateFile), 0o700);
     }
     const flags = process.platform === 'win32'
       ? 'r'
@@ -292,6 +294,10 @@ export async function verifySavedAuthState(stateFile: string, logger: ActivityLo
   try {
     if (!await hasRealDirectoryPath(path.dirname(stateFile))) {
       return fail('Preflight session-state parent path must contain only real directories.');
+    }
+    const parentInfo = await lstat(path.dirname(stateFile));
+    if (process.platform !== 'win32' && (parentInfo.mode & 0o077) !== 0) {
+      return fail('Preflight session-state directory permissions are too broad.');
     }
     if (process.platform === 'win32') {
       const linkInfo = await lstat(stateFile);
