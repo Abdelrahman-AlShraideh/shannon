@@ -24,8 +24,20 @@ export interface SafeTransactionScenario {
   readonly steps: readonly SafeTransactionStep[];
 }
 
+export interface SafeDifferentialAuthorizationCheck {
+  readonly id: string;
+  /** URL of a record owned by the designated owner test identity. */
+  readonly url: string;
+  readonly ownerContext: string;
+  readonly otherContext: string;
+  readonly method?: 'GET' | 'HEAD';
+  readonly ownerExpectedStatusCodes?: readonly number[];
+  readonly otherDeniedStatusCodes?: readonly number[];
+}
+
 export interface SafeTransactionSuite {
   readonly scenarios: readonly SafeTransactionScenario[];
+  readonly authorizationChecks?: readonly SafeDifferentialAuthorizationCheck[];
   readonly contexts?: Readonly<Record<string, SafeTransactionAuthContext>>;
 }
 
@@ -44,11 +56,22 @@ export interface SafeTransactionScenarioResult {
   readonly steps: readonly SafeTransactionStepResult[];
 }
 
+export interface SafeDifferentialAuthorizationResult {
+  readonly id: string;
+  readonly url: string;
+  readonly status: 'passed' | 'needs-review';
+  readonly ownerStatusCode?: number;
+  readonly otherStatusCode?: number;
+  readonly ownerErrorCode?: string;
+  readonly otherErrorCode?: string;
+}
+
 export interface SafeTransactionSuiteResult {
   readonly startedAt: string;
   readonly durationMs: number;
   readonly status: 'passed' | 'needs-review';
   readonly scenarios: readonly SafeTransactionScenarioResult[];
+  readonly authorizationChecks: readonly SafeDifferentialAuthorizationResult[];
 }
 
 export interface SafeTransactionOptions {
@@ -61,6 +84,7 @@ export interface SafeTransactionOptions {
 
 const MAX_SCENARIOS = 20;
 const MAX_STEPS = 100;
+const MAX_AUTHORIZATION_CHECKS = 50;
 const MAX_DURATION_MS = 120_000;
 
 function validIdentifier(value: string): boolean {
@@ -68,12 +92,28 @@ function validIdentifier(value: string): boolean {
 }
 
 function validateSuite(suite: SafeTransactionSuite): void {
-  if (!Array.isArray(suite.scenarios) || suite.scenarios.length === 0 || suite.scenarios.length > MAX_SCENARIOS) {
-    throw new Error('Transaction suite must contain 1 to 20 scenarios.');
+  const authorizationChecks = suite.authorizationChecks ?? [];
+  if (!Array.isArray(suite.scenarios) || suite.scenarios.length > MAX_SCENARIOS ||
+      !Array.isArray(authorizationChecks) || authorizationChecks.length > MAX_AUTHORIZATION_CHECKS ||
+      (suite.scenarios.length === 0 && authorizationChecks.length === 0)) {
+    throw new Error('Transaction suite must contain scenarios or authorization checks within configured limits.');
   }
   const contextEntries = Object.entries(suite.contexts ?? {});
   if (contextEntries.length > 20) throw new Error('Transaction suite exceeds 20 authentication contexts.');
   const contextNames = new Set(contextEntries.map(([name]) => name));
+  const checkIds = new Set<string>();
+  for (const check of authorizationChecks) {
+    if (!validIdentifier(check.id) || checkIds.has(check.id) ||
+        typeof check.url !== 'string' || check.url.length === 0 || check.url.length > 4096 ||
+        !validIdentifier(check.ownerContext) || !validIdentifier(check.otherContext) ||
+        check.ownerContext === check.otherContext || !contextNames.has(check.ownerContext) || !contextNames.has(check.otherContext) ||
+        (check.method !== undefined && !['GET', 'HEAD'].includes(check.method)) ||
+        (check.ownerExpectedStatusCodes !== undefined && (!Array.isArray(check.ownerExpectedStatusCodes) || check.ownerExpectedStatusCodes.length === 0 || check.ownerExpectedStatusCodes.length > 20 || check.ownerExpectedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599))) ||
+        (check.otherDeniedStatusCodes !== undefined && (!Array.isArray(check.otherDeniedStatusCodes) || check.otherDeniedStatusCodes.length === 0 || check.otherDeniedStatusCodes.length > 20 || check.otherDeniedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599)))) {
+      throw new Error('Transaction suite contains an invalid differential authorization check.');
+    }
+    checkIds.add(check.id);
+  }
   let stepCount = 0;
   const scenarioIds = new Set<string>();
   for (const scenario of suite.scenarios) {
@@ -145,6 +185,7 @@ export async function runSafeTransactionSuite(
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const scenarioResults: SafeTransactionScenarioResult[] = [];
+  const authorizationResults: SafeDifferentialAuthorizationResult[] = [];
   for (const scenario of suite.scenarios) {
     const stepResults: SafeTransactionStepResult[] = [];
     let scenarioPassed = true;
@@ -234,10 +275,61 @@ export async function runSafeTransactionSuite(
     });
   }
 
+  for (const check of suite.authorizationChecks ?? []) {
+    const method = check.method ?? 'GET';
+    let checkUrl: URL;
+    try { checkUrl = new URL(check.url); } catch { throw new Error('Authorization check contains an invalid URL.'); }
+    if ((checkUrl.protocol !== 'https:' && checkUrl.protocol !== 'http:') || checkUrl.username || checkUrl.password || isPotentiallyStateChangingUrl(checkUrl)) {
+      authorizationResults.push({ id: check.id, url: redactUrl(check.url), status: 'needs-review', ownerErrorCode: 'UNSAFE_TRANSACTION_URL' });
+      continue;
+    }
+    const ownerContext = suite.contexts?.[check.ownerContext];
+    const otherContext = suite.contexts?.[check.otherContext];
+    if (!ownerContext || !otherContext || ownerContext.origin !== checkUrl.origin || otherContext.origin !== checkUrl.origin) {
+      authorizationResults.push({ id: check.id, url: redactUrl(check.url), status: 'needs-review', ownerErrorCode: 'AUTH_CONTEXT_ORIGIN_MISMATCH' });
+      continue;
+    }
+    const remaining = maxDurationMs - (Date.now() - started);
+    if (remaining <= 0 || options.signal?.aborted) {
+      authorizationResults.push({ id: check.id, url: redactUrl(check.url), status: 'needs-review', ownerErrorCode: options.signal?.aborted ? 'CANCELLED' : 'TOTAL_BUDGET_EXCEEDED' });
+      break;
+    }
+    const send = async (context: SafeTransactionAuthContext): Promise<{ statusCode?: number; errorCode?: string }> => {
+      try {
+        const response = await request(checkUrl.href, scope, {
+          method,
+          timeoutMs: Math.min(timeoutMs, remaining),
+          minRequestIntervalMs,
+          maxResponseBytes: Math.min(maxResponseBytes, 64_000),
+          ...(options.signal !== undefined && { signal: options.signal }),
+          ...(context.headers !== undefined && { headers: context.headers }),
+          ...(context.cookies !== undefined && { cookies: context.cookies }),
+        });
+        return { statusCode: response.statusCode };
+      } catch (error) {
+        return { errorCode: error instanceof SafeHttpError ? error.code : 'REQUEST_FAILED' };
+      }
+    };
+    const owner = await send(ownerContext);
+    const other = options.signal?.aborted ? { errorCode: 'CANCELLED' } : await send(otherContext);
+    const ownerExpected = owner.statusCode !== undefined && (check.ownerExpectedStatusCodes ?? [200, 201, 202, 203, 204, 206]).includes(owner.statusCode);
+    const otherDenied = other.statusCode !== undefined && (check.otherDeniedStatusCodes ?? [401, 403, 404]).includes(other.statusCode);
+    authorizationResults.push({
+      id: check.id,
+      url: redactUrl(checkUrl.href),
+      status: ownerExpected && otherDenied ? 'passed' : 'needs-review',
+      ...(owner.statusCode !== undefined && { ownerStatusCode: owner.statusCode }),
+      ...(other.statusCode !== undefined && { otherStatusCode: other.statusCode }),
+      ...(owner.errorCode !== undefined && { ownerErrorCode: owner.errorCode }),
+      ...(other.errorCode !== undefined && { otherErrorCode: other.errorCode }),
+    });
+  }
+
   return {
     startedAt,
     durationMs: Date.now() - started,
-    status: scenarioResults.every(scenario => scenario.status === 'passed') ? 'passed' : 'needs-review',
+    status: scenarioResults.every(scenario => scenario.status === 'passed') && authorizationResults.every(check => check.status === 'passed') ? 'passed' : 'needs-review',
     scenarios: scenarioResults,
+    authorizationChecks: authorizationResults,
   };
 }
