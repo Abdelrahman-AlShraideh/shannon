@@ -480,6 +480,7 @@ async function main(): Promise<void> {
         maxDepth: options.maxDepth,
         timeoutMs: options.timeoutMs,
         maxDurationMs: options.maxDurationMs,
+        scope,
       });
     } finally {
       await rm(isolatedStatePath, { force: true }).catch(() => undefined);
