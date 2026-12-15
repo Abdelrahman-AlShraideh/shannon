@@ -210,7 +210,7 @@ export function createCodexCliFetch(
       return new Response('Invalid Codex CLI request.', { status: 400 });
     }
     if (!isRecord(payload) || !Array.isArray(payload.messages) ||
-        payload.messages.some(message => !isRecord(message) || typeof message.role !== 'string' || typeof message.content !== 'string')) {
+        payload.messages.some((message: unknown) => !isRecord(message) || typeof message.role !== 'string' || typeof message.content !== 'string')) {
       return new Response('Invalid Codex CLI request.', { status: 400 });
     }
     try {
