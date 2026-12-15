@@ -10,6 +10,7 @@ export interface CrawlOptions {
   readonly maxPages?: number;
   readonly maxDepth?: number;
   readonly timeoutMs?: number;
+  readonly maxDurationMs?: number;
   readonly maxResponseBytes?: number;
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
@@ -243,6 +244,7 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     maxPages: options.maxPages ?? 25,
     maxDepth: options.maxDepth ?? 2,
     timeoutMs: options.timeoutMs ?? 10_000,
+    maxDurationMs: options.maxDurationMs ?? 120_000,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
@@ -351,6 +353,18 @@ export async function crawlTarget(
     throw new Error(`Crawl start URL rejected by scope: ${startDecision.code}`);
   }
 
+  const crawlDeadlineAt = Date.now() + limits.maxDurationMs;
+  const requestWithinBudget: SafeRequest = async (url, requestScope, requestOptions) => {
+    const remainingMs = crawlDeadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error('Crawl exceeded its total duration limit.');
+    }
+    const requestedTimeoutMs = requestOptions?.timeoutMs ?? limits.timeoutMs;
+    return requestWithinBudget(url, requestScope, {
+      ...requestOptions,
+      timeoutMs: Math.min(requestedTimeoutMs, remainingMs),
+    });
+  };
   const hasCredentials = Object.keys(limits.headers).length > 0 || limits.cookies.length > 0;
   const startOrigin = new URL(startDecision.normalizedUrl).origin;
   const hasCredentialsForUrl = (rawUrl: string): boolean =>
@@ -378,7 +392,7 @@ export async function crawlTarget(
     let sitemapCandidates: string[] = [];
 
     try {
-      const robotsResponse = await request(robotsUrl, scope, {
+      const robotsResponse = await requestWithinBudget(robotsUrl, scope, {
         method: 'GET',
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
@@ -417,7 +431,7 @@ export async function crawlTarget(
       if (!sitemapDecision.allowed) continue;
 
       try {
-        const sitemapResponse = await request(sitemapDecision.normalizedUrl, scope, {
+        const sitemapResponse = await requestWithinBudget(sitemapDecision.normalizedUrl, scope, {
           method: 'GET',
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
@@ -468,7 +482,7 @@ export async function crawlTarget(
     let response: SafeHttpResponse;
 
     try {
-      response = await request(item.url, scope, {
+      response = await requestWithinBudget(item.url, scope, {
         method: 'GET',
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: limits.maxResponseBytes,
@@ -491,7 +505,7 @@ export async function crawlTarget(
 
     if (limits.probeOptions) {
       try {
-        const optionsResponse = await request(item.url, scope, {
+        const optionsResponse = await requestWithinBudget(item.url, scope, {
           method: 'OPTIONS',
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: limits.maxResponseBytes,
@@ -562,7 +576,7 @@ export async function crawlTarget(
         if (isPotentiallyStateChangingUrl(scriptReference.url)) continue;
         scriptsFetched++;
         try {
-          const scriptResponse = await request(scriptReference.url, scope, {
+          const scriptResponse = await requestWithinBudget(scriptReference.url, scope, {
             method: 'GET',
             timeoutMs: limits.timeoutMs,
             maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
@@ -652,7 +666,7 @@ export async function crawlTarget(
       }
 
       try {
-        const response = await request(decision.normalizedUrl, scope, {
+        const response = await requestWithinBudget(decision.normalizedUrl, scope, {
           method: 'GET',
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: Math.min(limits.maxResponseBytes, 512_000),
