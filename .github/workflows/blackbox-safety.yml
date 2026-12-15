@@ -9,6 +9,10 @@ on:
     paths:
       - "apps/worker/src/blackbox/**"
       - "apps/worker/src/services/validate-authentication*"
+      - "apps/worker/src/temporal/blackbox-authorization.test.ts"
+      - "apps/worker/src/temporal/activities.ts"
+      - "apps/worker/src/temporal/workflows.ts"
+      - "apps/worker/src/temporal/shared.ts"
       - ".github/workflows/blackbox-safety.yml"
       - "apps/worker/package.json"
       - "pnpm-lock.yaml"
@@ -43,7 +47,7 @@ jobs:
         run: pnpm --filter @shannon/worker run build
 
       - name: Run blackbox unit tests
-        run: node --test apps/worker/dist/blackbox/*.test.js apps/worker/dist/services/validate-authentication.test.js
+        run: node --test apps/worker/dist/blackbox/*.test.js apps/worker/dist/services/validate-authentication.test.js apps/worker/dist/temporal/blackbox-authorization.test.js
 
       - name: Smoke-test blackbox CLI help
         run: node apps/worker/dist/blackbox/cli.js --help
