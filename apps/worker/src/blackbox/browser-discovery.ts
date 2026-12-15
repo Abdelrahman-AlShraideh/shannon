@@ -114,7 +114,6 @@ export async function discoverWithPlaywright(
       const depthLimit = ${maxDepth};
       const requestTimeoutMs = ${timeoutMs};
       const totalBudgetMs = ${maxDurationMs};
-      const isPotentiallyStateChangingUrl = ${stateChangingGuard};
       const context = page.context();
       await context.route('**/*', async route => {
         let requestUrl;
@@ -129,13 +128,14 @@ export async function discoverWithPlaywright(
         await route.continue();
       });
 
+      const browserStartedAt = Date.now();
       const queue = [{ url: startUrl, depth: 0 }];
       const visited = new Set();
       const pages = [];
       const failures = [];
       const discoveredUrls = new Set();
       while (queue.length > 0 && pages.length < pageLimit) {
-        const remaining = totalBudgetMs - (Date.now() - startedAt);
+        const remaining = totalBudgetMs - (Date.now() - browserStartedAt);
         if (remaining <= 0) break;
         const item = queue.shift();
         let url;
