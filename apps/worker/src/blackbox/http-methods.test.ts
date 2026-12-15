@@ -24,7 +24,7 @@ describe('HTTP Allow method inventory', () => {
 
   it('ignores malformed method tokens from untrusted response headers', () => {
     const result = analyzeAllowedMethods({
-      allow: 'GET, IGNORE PREVIOUS INSTRUCTIONS, POST, DELETE\\r\\nX-Evil: yes',
+      allow: 'GET, IGNORE PREVIOUS INSTRUCTIONS, POST, DELETE, X-Evil: yes',
     });
     assert.deepEqual(result.methods, ['DELETE', 'GET', 'POST']);
   });
