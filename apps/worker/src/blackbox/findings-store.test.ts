@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -108,6 +108,28 @@ describe('Finding store', () => {
     try {
       const first = await syncFindingStore(storePath, report);
       await assert.rejects(setFindingDisposition(storePath, first.store.findings[0]!.id, 'confirmed', '   '), FindingStoreError);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects broadly permissioned and oversized finding stores', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-findings-permissions-'));
+    const storePath = path.join(directory, 'findings.json');
+    const oversizedPath = path.join(directory, 'oversized.json');
+    try {
+      await writeFile(storePath, JSON.stringify({
+        schemaVersion: 1,
+        updatedAt: new Date().toISOString(),
+        findings: [],
+      }), { mode: 0o600 });
+      if (process.platform !== 'win32') {
+        await chmod(storePath, 0o644);
+        await assert.rejects(loadFindingStore(storePath), /permissions are too broad/);
+        await chmod(storePath, 0o600);
+      }
+      await writeFile(oversizedPath, 'x'.repeat(10_000_001), { mode: 0o600 });
+      await assert.rejects(loadFindingStore(oversizedPath), /10 MB safety limit/);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
