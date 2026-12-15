@@ -44,6 +44,7 @@ export async function runBlackboxAssessment(
     ...(options.maxPages !== undefined && { maxPages: options.maxPages }),
     ...(options.maxDepth !== undefined && { maxDepth: options.maxDepth }),
     ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
+    ...(options.maxDurationMs !== undefined && { maxDurationMs: options.maxDurationMs }),
     ...(options.maxResponseBytes !== undefined && {
       maxResponseBytes: options.maxResponseBytes,
     }),
