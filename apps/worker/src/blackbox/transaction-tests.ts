@@ -1,0 +1,234 @@
+import { redactUrl } from './report.js';
+import { safeHttpRequest, SafeHttpError, isPotentiallyStateChangingUrl, type SafeHttpCookie, type SafeHttpMethod } from './safe-http-client.js';
+import type { BlackboxScope } from './scope.js';
+import type { SafeRequest } from './crawler.js';
+
+export interface SafeTransactionAuthContext {
+  /** Exact origin whose credentials may be used. */
+  readonly origin: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly cookies?: readonly SafeHttpCookie[];
+}
+
+export interface SafeTransactionStep {
+  readonly id: string;
+  readonly url: string;
+  readonly method?: SafeHttpMethod;
+  readonly context?: string;
+  /** Defaults to any 2xx/3xx status. */
+  readonly expectedStatusCodes?: readonly number[];
+}
+
+export interface SafeTransactionScenario {
+  readonly id: string;
+  readonly steps: readonly SafeTransactionStep[];
+}
+
+export interface SafeTransactionSuite {
+  readonly scenarios: readonly SafeTransactionScenario[];
+  readonly contexts?: Readonly<Record<string, SafeTransactionAuthContext>>;
+}
+
+export interface SafeTransactionStepResult {
+  readonly id: string;
+  readonly url: string;
+  readonly method: SafeHttpMethod;
+  readonly statusCode?: number;
+  readonly expected: boolean;
+  readonly errorCode?: string;
+}
+
+export interface SafeTransactionScenarioResult {
+  readonly id: string;
+  readonly status: 'passed' | 'needs-review';
+  readonly steps: readonly SafeTransactionStepResult[];
+}
+
+export interface SafeTransactionSuiteResult {
+  readonly startedAt: string;
+  readonly durationMs: number;
+  readonly status: 'passed' | 'needs-review';
+  readonly scenarios: readonly SafeTransactionScenarioResult[];
+}
+
+export interface SafeTransactionOptions {
+  readonly timeoutMs?: number;
+  readonly maxDurationMs?: number;
+  readonly maxResponseBytes?: number;
+  readonly signal?: AbortSignal;
+}
+
+const MAX_SCENARIOS = 20;
+const MAX_STEPS = 100;
+const MAX_DURATION_MS = 120_000;
+
+function validIdentifier(value: string): boolean {
+  return value.length > 0 && value.length <= 80 && /^[a-z0-9][a-z0-9._-]*$/iu.test(value);
+}
+
+function validateSuite(suite: SafeTransactionSuite): void {
+  if (!Array.isArray(suite.scenarios) || suite.scenarios.length === 0 || suite.scenarios.length > MAX_SCENARIOS) {
+    throw new Error('Transaction suite must contain 1 to 20 scenarios.');
+  }
+  const contextNames = new Set(Object.keys(suite.contexts ?? {}));
+  let stepCount = 0;
+  const scenarioIds = new Set<string>();
+  for (const scenario of suite.scenarios) {
+    if (!validIdentifier(scenario.id) || scenarioIds.has(scenario.id) ||
+        !Array.isArray(scenario.steps) || scenario.steps.length === 0) {
+      throw new Error('Transaction suite contains an invalid scenario.');
+    }
+    scenarioIds.add(scenario.id);
+    stepCount += scenario.steps.length;
+    if (stepCount > MAX_STEPS) throw new Error('Transaction suite exceeds 100 steps.');
+    const stepIds = new Set<string>();
+    for (const step of scenario.steps) {
+      if (!validIdentifier(step.id) || stepIds.has(step.id) ||
+          typeof step.url !== 'string' || step.url.length === 0 || step.url.length > 4096 ||
+          (step.method !== undefined && !['GET', 'HEAD', 'OPTIONS'].includes(step.method)) ||
+          (step.context !== undefined && !contextNames.has(step.context)) ||
+          (step.expectedStatusCodes !== undefined &&
+            (!Array.isArray(step.expectedStatusCodes) || step.expectedStatusCodes.length > 20 ||
+              step.expectedStatusCodes.some(status => !Number.isInteger(status) || status < 100 || status > 599)))) {
+        throw new Error('Transaction suite contains an invalid step.');
+      }
+      stepIds.add(step.id);
+    }
+  }
+
+  for (const [name, context] of Object.entries(suite.contexts ?? {})) {
+    if (!validIdentifier(name) || typeof context.origin !== 'string') {
+      throw new Error('Transaction suite contains an invalid authentication context.');
+    }
+    let origin: URL;
+    try { origin = new URL(context.origin); } catch { throw new Error('Transaction authentication context origin is invalid.'); }
+    if ((origin.protocol !== 'https:' && origin.protocol !== 'http:') ||
+        origin.origin !== context.origin || origin.username !== '' || origin.password !== '') {
+      throw new Error('Transaction authentication context origin must be an exact HTTP(S) origin.');
+    }
+    const hasCredentials = Object.keys(context.headers ?? {}).length > 0 || (context.cookies?.length ?? 0) > 0;
+    if (hasCredentials && origin.protocol !== 'https:') {
+      throw new Error('Transaction authentication contexts require HTTPS.');
+    }
+  }
+}
+
+/**
+ * Execute explicitly authored read-only transaction sequences through the scope- and
+ * network-validated HTTP client. Responses are inspected only for status; bodies and
+ * credential values are never retained. Any mismatch is a review lead, not a finding.
+ */
+export async function runSafeTransactionSuite(
+  suite: SafeTransactionSuite,
+  scope: BlackboxScope,
+  options: SafeTransactionOptions = {},
+  request: SafeRequest = safeHttpRequest,
+): Promise<SafeTransactionSuiteResult> {
+  validateSuite(suite);
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const maxDurationMs = options.maxDurationMs ?? MAX_DURATION_MS;
+  const maxResponseBytes = options.maxResponseBytes ?? 256_000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000 ||
+      !Number.isInteger(maxDurationMs) || maxDurationMs < 1 || maxDurationMs > MAX_DURATION_MS ||
+      !Number.isInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 1_000_000) {
+    throw new Error('Transaction suite limits are invalid.');
+  }
+
+  const started = Date.now();
+  const startedAt = new Date(started).toISOString();
+  const scenarioResults: SafeTransactionScenarioResult[] = [];
+  for (const scenario of suite.scenarios) {
+    const stepResults: SafeTransactionStepResult[] = [];
+    let scenarioPassed = true;
+    for (const step of scenario.steps) {
+      const method = step.method ?? 'GET';
+      let url: URL;
+      try { url = new URL(step.url); } catch {
+        throw new Error('Transaction step contains an invalid URL.');
+      }
+      if ((url.protocol !== 'https:' && url.protocol !== 'http:') ||
+          url.username !== '' || url.password !== '' || isPotentiallyStateChangingUrl(url)) {
+        stepResults.push({
+          id: step.id,
+          url: redactUrl(step.url),
+          method,
+          expected: false,
+          errorCode: 'UNSAFE_TRANSACTION_URL',
+        });
+        scenarioPassed = false;
+        break;
+      }
+      const context = step.context === undefined ? undefined : suite.contexts?.[step.context];
+      if (context !== undefined && url.origin !== context.origin) {
+        stepResults.push({
+          id: step.id,
+          url: redactUrl(step.url),
+          method,
+          expected: false,
+          errorCode: 'AUTH_CONTEXT_ORIGIN_MISMATCH',
+        });
+        scenarioPassed = false;
+        break;
+      }
+      const remaining = maxDurationMs - (Date.now() - started);
+      if (remaining <= 0 || options.signal?.aborted) {
+        stepResults.push({
+          id: step.id,
+          url: redactUrl(step.url),
+          method,
+          expected: false,
+          errorCode: options.signal?.aborted ? 'CANCELLED' : 'TOTAL_BUDGET_EXCEEDED',
+        });
+        scenarioPassed = false;
+        break;
+      }
+
+      try {
+        const response = await request(url.href, scope, {
+          method,
+          timeoutMs: Math.min(timeoutMs, remaining),
+          maxResponseBytes,
+          ...(options.signal !== undefined && { signal: options.signal }),
+          ...(context?.headers !== undefined && { headers: context.headers }),
+          ...(context?.cookies !== undefined && { cookies: context.cookies }),
+        });
+        const expected = step.expectedStatusCodes !== undefined
+          ? step.expectedStatusCodes.includes(response.statusCode)
+          : response.statusCode >= 200 && response.statusCode < 400;
+        stepResults.push({
+          id: step.id,
+          url: redactUrl(response.url),
+          method,
+          statusCode: response.statusCode,
+          expected,
+        });
+        if (!expected) {
+          scenarioPassed = false;
+          break;
+        }
+      } catch (error) {
+        stepResults.push({
+          id: step.id,
+          url: redactUrl(step.url),
+          method,
+          expected: false,
+          errorCode: error instanceof SafeHttpError ? error.code : 'REQUEST_FAILED',
+        });
+        scenarioPassed = false;
+        break;
+      }
+    }
+    scenarioResults.push({
+      id: scenario.id,
+      status: scenarioPassed ? 'passed' : 'needs-review',
+      steps: stepResults,
+    });
+  }
+
+  return {
+    startedAt,
+    durationMs: Date.now() - started,
+    status: scenarioResults.every(scenario => scenario.status === 'passed') ? 'passed' : 'needs-review',
+    scenarios: scenarioResults,
+  };
+}
