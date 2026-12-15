@@ -459,7 +459,7 @@ async function main(): Promise<void> {
       path.join(options.outputPath, 'transactions.json'),
       JSON.stringify(transactionResults, null, 2) + '\n',
     );
-    process.stdout.write(`Read-only transaction suite: ${transactionResults.status} (${transactionResults.scenarios.length} scenarios).\\n`);
+    process.stdout.write(`Read-only transaction suite: ${transactionResults.status} (${transactionResults.scenarios.length} scenarios).\n`);
   }
 
   if (options.artexSubmit) {
