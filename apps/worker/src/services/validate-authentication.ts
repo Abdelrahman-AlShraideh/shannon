@@ -208,7 +208,7 @@ export async function validateAuthentication(
   return ok(metrics);
 }
 
-async function verifySavedAuthState(stateFile: string, logger: ActivityLogger): Promise<Result<void, PentestError>> {
+export async function verifySavedAuthState(stateFile: string, logger: ActivityLogger): Promise<Result<void, PentestError>> {
   const fail = (message: string): Result<void, PentestError> => err(
     new PentestError(
       message,
