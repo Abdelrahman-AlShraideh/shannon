@@ -47,7 +47,7 @@ describe('HTML link extraction', () => {
     );
 
     assert.equal(references[0]?.method, 'GET');
-    assert.deepEqual(references[0]?.parameters, []);
+    assert.deepEqual(references[0]?.parameters, ['q']);
   });
 
   it('ignores malformed links and deduplicates equivalent hrefs', () => {
