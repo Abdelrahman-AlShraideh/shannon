@@ -33,6 +33,31 @@ const crawl: CrawlResult = {
 };
 
 describe('Blackbox report generation', () => {
+  it('includes only redacted same-origin localStorage key names in reports', () => {
+    const report = createBlackboxReport(
+      crawl,
+      '2026-12-15T00:00:00.000Z',
+      undefined,
+      undefined,
+      {
+        origin: 'https://example.com',
+        keyCount: 2,
+        keys: ['theme', 'locale'],
+      },
+    );
+    const serialized = JSON.stringify(report);
+    const markdown = renderMarkdownReport(report);
+
+    assert.deepEqual(report.localStorageInventory, {
+      origin: 'https://example.com/',
+      keyCount: 2,
+      keys: ['theme', 'locale'],
+    });
+    assert.match(markdown, /Same-Origin Browser Storage Inventory/);
+    assert.match(markdown, /Storage values are intentionally excluded/);
+    assert.doesNotMatch(serialized, /secret-value|access_token/);
+  });
+
   it('creates a deterministic report summary when timestamp is supplied', () => {
     const report = createBlackboxReport(crawl, '2026-12-15T00:00:00.000Z');
 
