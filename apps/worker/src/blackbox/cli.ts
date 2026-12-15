@@ -179,7 +179,7 @@ Options:
   --artex-timeout-seconds <n>   ARTEX task timeout in seconds (default: 3600)
   --findings-store <path>       Persistent findings database (default: ./blackbox-findings.json)
 
-Transaction suites allow only GET, HEAD, and OPTIONS. Results contain status metadata, not response bodies.
+Transaction suites allow only GET, HEAD, and OPTIONS. Optional differential authorization checks compare two designated test contexts using GET/HEAD only. Results contain status metadata, not response bodies.
 
 Finding dispositions: observed, needs-review, confirmed, false-positive, accepted-risk
 A non-observed disposition requires an analyst note.
