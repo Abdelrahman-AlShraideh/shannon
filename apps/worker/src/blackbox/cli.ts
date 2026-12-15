@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
-import { loadPlaywrightCookies } from './playwright-storage-state.js';
+import { createPlaywrightStorageStateForOrigin, loadPlaywrightCookies, loadPlaywrightStorageState, parsePlaywrightLocalStorageInventory } from './playwright-storage-state.js';
+import { discoverWithPlaywright } from './browser-discovery.js';
 import path from 'node:path';
 
 import { runBlackboxAssessment } from './assessment.js';
@@ -27,6 +28,7 @@ interface CliOptions {
   readonly maxResponseBytes: number;
   readonly probeOptions: boolean;
   readonly probeReflections: boolean;
+  readonly browserDiscovery: boolean;
   readonly aiTriage: boolean;
   readonly aiAgent: boolean;
   readonly discoverSitemaps: boolean;
@@ -151,7 +153,8 @@ Required:
   --url <url>                  Starting URL
   --scope <path>               JSON file containing explicit allowedHosts/allowedPorts
   --headers-file <path>        Optional private JSON file with approved auth headers (HTTPS only)
-  --storage-state-file <path>  Optional private Playwright state file; replays matching cookies only
+  --storage-state-file <path>  Private Playwright state; replays target cookies/localStorage only
+  --browser-discovery          Enable bounded same-origin browser discovery (requires storage state)
   --transactions-file <path>   Optional private JSON file with read-only transaction scenarios
   --confirm-authorized         Confirm you own the target or have written permission
 
@@ -212,6 +215,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
   const values = new Map<string, string>();
   let probeOptions = false;
   let probeReflections = false;
+  let browserDiscovery = false;
   let aiTriage = false;
   let aiAgent = false;
   let discoverSitemaps = false;
@@ -223,7 +227,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     '--url', '--scope', '--out', '--max-pages', '--max-depth',
     '--timeout-ms', '--max-duration-ms', '--min-request-interval-ms', '--max-response-bytes', '--headers-file', '--storage-state-file', '--transactions-file', '--artex-timeout-seconds', '--findings-store',
   ]);
-  const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--ai-triage', '--ai-agent', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
+  const booleanFlags = new Set(['--probe-options', '--probe-reflections', '--browser-discovery', '--ai-triage', '--ai-agent', '--discover-sitemaps', '--discover-scripts', '--discover-openapi', '--artex-submit', '--artex-confirm-domain-egress']);
   const authorizationFlag = '--confirm-authorized';
   let authorized = false;
 
@@ -236,6 +240,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
       } else if (flag === '--probe-reflections') {
         if (probeReflections) throw new Error('Option --probe-reflections was supplied more than once');
         probeReflections = true;
+      } else if (flag === '--browser-discovery') {
+        if (browserDiscovery) throw new Error('Option --browser-discovery was supplied more than once');
+        browserDiscovery = true;
       } else if (flag === '--ai-triage') {
         if (aiTriage) throw new Error('Option --ai-triage was supplied more than once');
         aiTriage = true;
@@ -289,6 +296,10 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     throw new Error('--url must use HTTP or HTTPS');
   }
 
+  if (browserDiscovery && !values.has('--storage-state-file')) {
+    throw new Error('--browser-discovery requires --storage-state-file.');
+  }
+
   if (artexSubmit && !artexConfirmDomainEgress) {
     throw new Error('--artex-submit requires --artex-confirm-domain-egress because ARTEX egress is suffix-based and not port-restricted.');
   }
@@ -317,6 +328,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     ),
     probeOptions,
     probeReflections,
+    browserDiscovery,
     aiTriage,
     aiAgent,
     discoverSitemaps,
@@ -407,10 +419,12 @@ async function main(): Promise<void> {
     authHeaders = parsedHeaders as Record<string, string>;
   }
   let cookies: SafeHttpCookie[] | undefined;
+  let playwrightState: unknown;
   if (options.storageStateFile) {
     if (Object.keys(authHeaders ?? {}).some(name => name.toLowerCase() === 'cookie')) {
       throw new Error('Do not combine --storage-state-file with a Cookie header in --headers-file.');
     }
+    playwrightState = await loadPlaywrightStorageState(options.storageStateFile);
     cookies = await loadPlaywrightCookies(options.storageStateFile);
   }
 
@@ -452,7 +466,29 @@ async function main(): Promise<void> {
         ...(process.env.OPENAI_BASE_URL !== undefined && { baseUrl: process.env.OPENAI_BASE_URL }),
       })
     : undefined;
+  let browserCrawl;
+  let localStorageInventory;
+  if (options.browserDiscovery && options.storageStateFile && playwrightState !== undefined) {
+    const origin = new URL(options.url).origin;
+    const state = createPlaywrightStorageStateForOrigin(playwrightState, origin);
+    localStorageInventory = parsePlaywrightLocalStorageInventory(playwrightState, origin);
+    const isolatedStatePath = path.join(options.outputPath, `.browser-state-${randomUUID()}.json`);
+    await writeAtomicPrivateFile(isolatedStatePath, JSON.stringify(state));
+    try {
+      browserCrawl = await discoverWithPlaywright(options.url, isolatedStatePath, {
+        maxPages: options.maxPages,
+        maxDepth: options.maxDepth,
+        timeoutMs: options.timeoutMs,
+        maxDurationMs: options.maxDurationMs,
+      });
+    } finally {
+      await rm(isolatedStatePath, { force: true }).catch(() => undefined);
+    }
+  }
+
   const result = await runBlackboxAssessment(options.url, scope, {
+    ...(browserCrawl !== undefined && { browserCrawl }),
+    ...(localStorageInventory !== undefined && { localStorageInventory }),
     maxPages: options.maxPages,
     maxDepth: options.maxDepth,
     timeoutMs: options.timeoutMs,
