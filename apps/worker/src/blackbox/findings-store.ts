@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { BlackboxReport } from './report.js';
@@ -155,53 +155,58 @@ function fingerprint(target: string, ruleId: string, url: string): string {
 }
 
 async function readStore(storePath: string): Promise<FindingStore> {
+  let handle: Awaited<ReturnType<typeof open>>;
   try {
-    const metadata = await lstat(storePath);
-    if (metadata.isSymbolicLink() || !metadata.isFile()) {
-      throw new FindingStoreError('Finding store path must be a regular file, not a symlink.');
+    if (process.platform === 'win32') {
+      const linkInfo = await lstat(storePath);
+      if (linkInfo.isSymbolicLink()) {
+        throw new FindingStoreError('Finding store path must be a regular file, not a symlink.');
+      }
     }
-    if (metadata.size > MAX_STORE_BYTES) throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
-    if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
-      throw new FindingStoreError('Finding store permissions are too broad; run chmod 600 on the file.');
-    }
-
     const flags = process.platform === 'win32'
       ? 'r'
       : constants.O_RDONLY | constants.O_NOFOLLOW;
-    const handle = await open(storePath, flags);
-    try {
-      const openedMetadata = await handle.stat();
-      if (!openedMetadata.isFile() || openedMetadata.size > MAX_STORE_BYTES) {
-        throw new FindingStoreError('Finding store exceeds the 10 MB safety limit or is not a regular file.');
-      }
-      if (process.platform !== 'win32' && (openedMetadata.mode & 0o077) !== 0) {
-        throw new FindingStoreError('Finding store permissions are too broad; run chmod 600 on the file.');
-      }
-
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      let position = 0;
-      while (totalBytes <= MAX_STORE_BYTES) {
-        const buffer = Buffer.alloc(Math.min(64_000, MAX_STORE_BYTES + 1 - totalBytes));
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
-        if (bytesRead === 0) break;
-        totalBytes += bytesRead;
-        position += bytesRead;
-        if (totalBytes > MAX_STORE_BYTES) {
-          throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
-        }
-        chunks.push(buffer.subarray(0, bytesRead));
-      }
-      return validateStore(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
-    } finally {
-      await handle.close();
-    }
+    handle = await open(storePath, flags);
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') {
       return { schemaVersion: 1, updatedAt: new Date(0).toISOString(), findings: [] };
     }
     if (error instanceof FindingStoreError) throw error;
+    throw new FindingStoreError('Unable to safely open the finding store.');
+  }
+
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) {
+      throw new FindingStoreError('Finding store path must be a regular file, not a symlink.');
+    }
+    if (metadata.size > MAX_STORE_BYTES) {
+      throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
+    }
+    if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
+      throw new FindingStoreError('Finding store permissions are too broad; run chmod 600 on the file.');
+    }
+
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let position = 0;
+    while (totalBytes <= MAX_STORE_BYTES) {
+      const buffer = Buffer.alloc(Math.min(64_000, MAX_STORE_BYTES + 1 - totalBytes));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      totalBytes += bytesRead;
+      position += bytesRead;
+      if (totalBytes > MAX_STORE_BYTES) {
+        throw new FindingStoreError('Finding store exceeds the 10 MB safety limit.');
+      }
+      chunks.push(buffer.subarray(0, bytesRead));
+    }
+    return validateStore(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+  } catch (error) {
+    if (error instanceof FindingStoreError) throw error;
     throw new FindingStoreError('Unable to read or parse the finding store.');
+  } finally {
+    await handle.close();
   }
 }
 
