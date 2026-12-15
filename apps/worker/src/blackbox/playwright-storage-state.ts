@@ -136,6 +136,33 @@ export function parsePlaywrightLocalStorageInventory(
   };
 }
 
+/**
+ * Build a minimal Playwright storageState for one exact target origin.
+ * Values remain in memory and must only be written to a private temporary file for browser startup.
+ */
+export function createPlaywrightStorageStateForOrigin(
+  value: unknown,
+  allowedOrigin: string,
+): {
+  readonly cookies: SafeHttpCookie[];
+  readonly origins: readonly { readonly origin: string; readonly localStorage: readonly PlaywrightLocalStorageEntry[] }[];
+} {
+  const selectedLocalStorage = parsePlaywrightLocalStorageForReplay(value, allowedOrigin);
+  const target = new URL(selectedLocalStorage.origin);
+  const cookies = parsePlaywrightStorageState(value).filter(cookie => {
+    const domain = cookie.domain.replace(/^\\./u, '').toLowerCase();
+    const host = target.hostname.toLowerCase();
+    const domainMatches = host === domain || host.endsWith(`.${domain}`);
+    const secureMatches = !cookie.secure || target.protocol === 'https:';
+    const unexpired = cookie.expires <= 0 || cookie.expires > Date.now() / 1000;
+    return domainMatches && secureMatches && unexpired;
+  });
+  return {
+    cookies,
+    origins: [{ origin: selectedLocalStorage.origin, localStorage: selectedLocalStorage.entries }],
+  };
+}
+
 /** Parse only the cookie portion of Playwright storageState; localStorage is intentionally ignored. */
 export function parsePlaywrightStorageState(value: unknown): SafeHttpCookie[] {
   if (!isRecord(value) || !Array.isArray(value.cookies) || value.cookies.length > 1000) {
