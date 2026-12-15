@@ -128,7 +128,7 @@ describe('Finding store', () => {
         await assert.rejects(loadFindingStore(storePath), /permissions are too broad/);
         await chmod(storePath, 0o600);
       }
-      await writeFile(oversizedPath, 'x'.repeat(10_000_001), { mode: 0o600 });
+      await writeFile(oversizedPath, 'x'.repeat(10 * 1024 * 1024 + 1), { mode: 0o600 });
       await assert.rejects(loadFindingStore(oversizedPath), /10 MB safety limit/);
     } finally {
       await rm(directory, { recursive: true, force: true });
