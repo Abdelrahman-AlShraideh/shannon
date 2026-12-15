@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { sanitizeParameterName } from './parameter-analysis.js';
 
 export type HeaderFindingSeverity = 'info' | 'low' | 'medium' | 'high';
 
@@ -183,7 +184,7 @@ export function analyzeSecurityHeaders(
     if (!name || !/(session|sess|auth|token|jwt|sid)/iu.test(name)) return [];
     const normalizedAttributes = attributes.map(attribute => attribute.trim().toLowerCase());
     return [{
-      name,
+      name: sanitizeParameterName(name),
       secure: normalizedAttributes.includes('secure'),
       httpOnly: normalizedAttributes.includes('httponly'),
       sameSite: normalizedAttributes.some(attribute => attribute.startsWith('samesite=')),
