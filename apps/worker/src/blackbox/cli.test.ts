@@ -106,6 +106,35 @@ describe('Blackbox assessment CLI input safety', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  it('rejects report output paths beneath symlinked parent directories before crawling', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-output-parent-link-'));
+    const realDirectory = path.join(directory, 'real');
+    const nestedDirectory = path.join(realDirectory, 'nested');
+    const linkedDirectory = path.join(directory, 'linked');
+    const scopePath = path.join(directory, 'scope.json');
+    const outputPath = path.join(linkedDirectory, 'nested', 'reports');
+    try {
+      await mkdir(nestedDirectory, { recursive: true });
+      await writeFile(scopePath, JSON.stringify({
+        allowedHosts: ['example.com'],
+        allowedPorts: [443],
+      }), { mode: 0o600 });
+      await symlink(realDirectory, linkedDirectory, 'dir');
+
+      const result = spawnSync(process.execPath, [
+        cliPath,
+        '--url', 'https://example.com/',
+        '--scope', scopePath,
+        '--confirm-authorized',
+        '--out', outputPath,
+      ], { encoding: 'utf8' });
+
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Report output parent path must contain only real directories/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Blackbox findings CLI', () => {
