@@ -285,6 +285,27 @@ describe('Node HTTP Transport', () => {
 
 
 describe('Safe HTTP Client', () => {
+  it('cancels pending DNS validation without waiting for the request timeout', async () => {
+    const controller = new AbortController();
+    let markLookupStarted: (() => void) | undefined;
+    const lookupStarted = new Promise<void>(resolve => {
+      markLookupStarted = resolve;
+    });
+    const client = createSafeHttpClient(async () => response(), async () => {
+      markLookupStarted?.();
+      return new Promise(() => undefined);
+    });
+
+    const pending = client('https://example.com/', scope, {
+      timeoutMs: 5_000,
+      signal: controller.signal,
+    });
+    await lookupStarted;
+    controller.abort(new Error('cancelled during DNS'));
+
+    await assert.rejects(pending, /cancelled during DNS/);
+  });
+
   it('propagates caller cancellation into an in-flight HTTP transport', async () => {
     const controller = new AbortController();
     let markStarted: (() => void) | undefined;
