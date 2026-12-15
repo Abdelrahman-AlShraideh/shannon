@@ -163,6 +163,10 @@ export async function validateAuthentication(
     attemptNumber,
   );
 
+  // Browser automation may have written a session file even when login validation failed.
+  // Restrict it immediately so a failed attempt cannot leave reusable credentials broadly readable.
+  await restrictSavedAuthStatePermissions(stateFile);
+
   let classification = classifyResult(result, authentication);
 
   if (classification.ok) {
@@ -206,6 +210,28 @@ export async function validateAuthentication(
     ...(result.model !== undefined && { model: result.model }),
   };
   return ok(metrics);
+}
+
+export async function restrictSavedAuthStatePermissions(stateFile: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    if (process.platform === 'win32') {
+      const linkInfo = await lstat(stateFile);
+      if (linkInfo.isSymbolicLink()) return false;
+    }
+    const flags = process.platform === 'win32'
+      ? 'r'
+      : constants.O_RDONLY | constants.O_NOFOLLOW;
+    handle = await open(stateFile, flags);
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) return false;
+    if (process.platform !== 'win32') await handle.chmod(0o600);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
 }
 
 export async function verifySavedAuthState(stateFile: string, logger: ActivityLogger): Promise<Result<void, PentestError>> {
