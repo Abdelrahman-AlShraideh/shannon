@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { SafeHttpCookie } from './safe-http-client.js';
 import { loadPlaywrightCookies } from './playwright-storage-state.js';
 import path from 'node:path';
