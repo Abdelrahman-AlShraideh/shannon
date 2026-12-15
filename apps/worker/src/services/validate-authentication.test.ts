@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -38,6 +38,27 @@ describe('Playwright authentication state verification', () => {
       assert.equal(await restrictSavedAuthStatePermissions(linkPath), false);
       if (process.platform !== 'win32') {
         assert.equal((await stat(statePath)).mode & 0o777, 0o644);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects symlinked parent directories for authentication state', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-parent-link-'));
+    const realDirectory = path.join(directory, 'real');
+    const linkedDirectory = path.join(directory, 'linked');
+    const realStatePath = path.join(realDirectory, 'auth-state.json');
+    const linkedStatePath = path.join(linkedDirectory, 'auth-state.json');
+    try {
+      await mkdir(realDirectory);
+      await writeFile(realStatePath, validState, { mode: 0o644 });
+      await symlink(realDirectory, linkedDirectory, 'dir');
+
+      assert.equal(await restrictSavedAuthStatePermissions(linkedStatePath), false);
+      assert.equal((await verifySavedAuthState(linkedStatePath, logger)).ok, false);
+      if (process.platform !== 'win32') {
+        assert.equal((await stat(realStatePath)).mode & 0o777, 0o644);
       }
     } finally {
       await rm(directory, { recursive: true, force: true });
