@@ -327,7 +327,7 @@ function normalizeCookies(cookies: readonly SafeHttpCookie[] | undefined): SafeH
       !cookie || typeof cookie !== 'object' ||
       typeof cookie.name !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/u.test(cookie.name) ||
       typeof cookie.value !== 'string' || cookie.value.length > 4096 ||
-      /[\x00-\x20\x7f;]/u.test(cookie.value) ||
+      !/^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]*$/u.test(cookie.value) ||
       typeof cookie.domain !== 'string' || cookie.domain.length > 253 ||
       !/^\.?[a-z0-9.-]+$/iu.test(cookie.domain) ||
       cookie.domain.includes('..') ||
