@@ -1169,6 +1169,7 @@ export async function runBlackboxAssessmentActivity(
   }
 
   const startedAt = Date.now();
+  const cancellationSignal = Context.current().cancellationSignal;
   const heartbeatInterval = setInterval(() => {
     heartbeat({
       phase: 'blackbox-assessment',
@@ -1215,6 +1216,7 @@ export async function runBlackboxAssessmentActivity(
       timeoutMs: 10_000,
       maxDurationMs: 300_000,
       maxResponseBytes: 1_000_000,
+      signal: cancellationSignal,
       discoverSitemaps: true,
       discoverScripts: true,
       discoverOpenApi: true,
