@@ -1,0 +1,66 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { discoverWithPlaywright } from './browser-discovery.js';
+
+describe('Scoped Playwright browser discovery', () => {
+  it('loads an isolated state file, applies a read-only same-origin route guard, and returns bounded results', async () => {
+    const calls: string[][] = [];
+    const runCli = async (args: readonly string[]): Promise<string> => {
+      calls.push([...args]);
+      if (args.includes('run-code')) {
+        return JSON.stringify({
+          pages: [{
+            url: 'https://example.com/',
+            statusCode: 200,
+            depth: 0,
+            contentType: 'text/html',
+            links: ['https://example.com/account'],
+            references: [{ url: 'https://example.com/account', kind: 'navigation' }],
+            headerFindings: [],
+          }],
+          failures: [],
+          discoveredUrls: ['https://example.com/', 'https://example.com/account'],
+        });
+      }
+      return '';
+    };
+
+    const result = await discoverWithPlaywright(
+      'https://example.com/',
+      '/private/filtered-state.json',
+      { maxPages: 12, maxDepth: 3, maxDurationMs: 60_000 },
+      runCli,
+    );
+
+    assert.equal(result.pages.length, 1);
+    assert.deepEqual(result.discoveredUrls, ['https://example.com/', 'https://example.com/account']);
+    assert.ok(calls.some(args => args.includes('state-load') && args.includes('/private/filtered-state.json')));
+    assert.ok(calls.some(args => args.includes('close')));
+    const script = calls.find(args => args.includes('run-code'))?.at(-1) ?? '';
+    assert.match(script, /requestUrl\.origin !== targetOrigin/u);
+    assert.match(script, /\['GET', 'HEAD', 'OPTIONS'\]/u);
+    assert.match(script, /isPotentiallyStateChangingUrl\(requestUrl\)/u);
+    assert.match(script, /pageLimit = 12/u);
+    assert.match(script, /depthLimit = 3/u);
+    assert.match(script, /logout\|logoff\|signout/u);
+  });
+
+  it('fails closed for invalid targets and out-of-range limits', async () => {
+    await assert.rejects(discoverWithPlaywright('file:///etc/passwd', '/state.json'), /credential-free HTTP\(S\)/);
+    await assert.rejects(discoverWithPlaywright('https://example.com', '/state.json', { maxPages: 101 }), /invalid bounded limit/);
+    await assert.rejects(discoverWithPlaywright('https://user:pass@example.com', '/state.json'), /credential-free HTTP\(S\)/);
+  });
+
+  it('returns generic failures without exposing CLI diagnostics', async () => {
+    const result = await discoverWithPlaywright(
+      'https://example.com/',
+      '/private/state.json',
+      {},
+      async () => { throw new Error('secret browser process output'); },
+    );
+    assert.equal(result.pages.length, 0);
+    assert.equal(result.failures[0]?.message, 'Browser discovery failed or exceeded its safety budget.');
+    assert.doesNotMatch(JSON.stringify(result), /secret browser process output/);
+  });
+});
