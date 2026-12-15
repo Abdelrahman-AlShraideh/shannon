@@ -54,6 +54,7 @@ export interface SafeTransactionSuiteResult {
 export interface SafeTransactionOptions {
   readonly timeoutMs?: number;
   readonly maxDurationMs?: number;
+  readonly minRequestIntervalMs?: number;
   readonly maxResponseBytes?: number;
   readonly signal?: AbortSignal;
 }
@@ -132,9 +133,11 @@ export async function runSafeTransactionSuite(
   validateSuite(suite);
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxDurationMs = options.maxDurationMs ?? MAX_DURATION_MS;
+  const minRequestIntervalMs = options.minRequestIntervalMs ?? 0;
   const maxResponseBytes = options.maxResponseBytes ?? 256_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000 ||
       !Number.isInteger(maxDurationMs) || maxDurationMs < 1 || maxDurationMs > MAX_DURATION_MS ||
+      !Number.isInteger(minRequestIntervalMs) || minRequestIntervalMs < 0 || minRequestIntervalMs > 60_000 ||
       !Number.isInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 1_000_000) {
     throw new Error('Transaction suite limits are invalid.');
   }
@@ -192,6 +195,7 @@ export async function runSafeTransactionSuite(
         const response = await request(url.href, scope, {
           method,
           timeoutMs: Math.min(timeoutMs, remaining),
+          minRequestIntervalMs,
           maxResponseBytes,
           ...(options.signal !== undefined && { signal: options.signal }),
           ...(context?.headers !== undefined && { headers: context.headers }),
