@@ -365,7 +365,7 @@ export async function runSafeTransactionSuite(
     try {
       for (const segment of discovery.recordsPointer === '' ? [] : discovery.recordsPointer.slice(1).split('/')) {
         const key = segment.replace(/~1/gu, '/').replace(/~0/gu, '~');
-        if (Array.isArray(collection) && /^\\d+$/u.test(key)) collection = collection[Number(key)];
+        if (Array.isArray(collection) && /^\d+$/u.test(key)) collection = collection[Number(key)];
         else if (collection !== null && typeof collection === 'object') collection = (collection as Record<string, unknown>)[key];
         else throw new Error('pointer');
       }
@@ -380,7 +380,7 @@ export async function runSafeTransactionSuite(
     const identifiers = [...new Set(collection.flatMap((record: unknown) => {
       if (record === null || typeof record !== 'object' || Array.isArray(record)) return [];
       const value = (record as Record<string, unknown>)[discovery.idField];
-      if (typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\\u0000-\\u001f\\u007f]/u.test(value)) return [value];
+      if (typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f\u007f]/u.test(value)) return [value];
       if (typeof value === 'number' && Number.isSafeInteger(value)) return [String(value)];
       return [];
     }))].slice(0, maxRecords);
