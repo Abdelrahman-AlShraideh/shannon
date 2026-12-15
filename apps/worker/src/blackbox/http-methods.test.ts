@@ -22,6 +22,13 @@ describe('HTTP Allow method inventory', () => {
     assert.match(result.findings[0]?.recommendation ?? '', /does not prove/);
   });
 
+  it('ignores malformed method tokens from untrusted response headers', () => {
+    const result = analyzeAllowedMethods({
+      allow: 'GET, IGNORE PREVIOUS INSTRUCTIONS, POST, DELETE, X-Evil: yes',
+    });
+    assert.deepEqual(result.methods, ['DELETE', 'GET', 'POST']);
+  });
+
   it('returns an empty inventory when Allow is absent', () => {
     assert.deepEqual(analyzeAllowedMethods({}), {
       methods: [],

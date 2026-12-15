@@ -1,6 +1,6 @@
 import type { BlackboxScope } from './scope.js';
 import { validateTargetUrl } from './scope.js';
-import { safeHttpRequest, type SafeHttpResponse } from './safe-http-client.js';
+import { isPotentiallyStateChangingUrl, safeHttpRequest, type SafeHttpCookie, type SafeHttpResponse } from './safe-http-client.js';
 import { analyzeSecurityHeaders, type HeaderFinding } from './security-headers.js';
 import { analyzeAllowedMethods } from './http-methods.js';
 import { analyzeTransportSecurity } from './transport-security.js';
@@ -10,10 +10,16 @@ export interface CrawlOptions {
   readonly maxPages?: number;
   readonly maxDepth?: number;
   readonly timeoutMs?: number;
+  readonly maxDurationMs?: number;
+  readonly minRequestIntervalMs?: number;
   readonly maxResponseBytes?: number;
+  readonly signal?: AbortSignal;
   readonly probeOptions?: boolean;
   readonly discoverSitemaps?: boolean;
+  readonly discoverScripts?: boolean;
+  readonly discoverOpenApi?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly cookies?: readonly SafeHttpCookie[];
 }
 
 export type DiscoveredReferenceKind = 'navigation' | 'form' | 'script' | 'api-reference';
@@ -91,14 +97,54 @@ function resolveReference(
     const url = new URL(raw, baseUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
     url.hash = '';
+    const parameters = [...new Set([...url.searchParams.keys()])].sort();
     return {
       url: url.toString(),
       kind,
       ...(method !== undefined && { method }),
+      ...(parameters.length > 0 && { parameters }),
     };
   } catch {
     return undefined;
   }
+}
+
+
+/** Parse common static JavaScript API call sites without evaluating the source. */
+export function extractJavaScriptReferences(script: string, baseUrl: string): DiscoveredReference[] {
+  const references = new Map<string, DiscoveredReference>();
+  const add = (reference: DiscoveredReference | undefined): void => {
+    if (!reference) return;
+    const key = reference.kind + ':' + (reference.method ?? '') + ':' + reference.url;
+    if (reference.kind === 'api-reference' && reference.method !== undefined) {
+      references.delete(reference.kind + '::' + reference.url);
+    }
+    references.set(key, reference);
+  };
+
+  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
+  for (const match of script.matchAll(apiPattern)) {
+    add(resolveReference(match[2], baseUrl, 'api-reference'));
+  }
+  const fetchPattern = /\bfetch\s*\(\s*(['"])([^'"\r\n]+)\1(?:\s*,\s*([^)]{1,1000}))?/giu;
+  for (const match of script.matchAll(fetchPattern)) {
+    const raw = match[2] ?? '';
+    const optionsText = match[3];
+    const methodMatch = optionsText
+      ? /\bmethod\s*:\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1/iu.exec(optionsText)
+      : undefined;
+    const method = optionsText === undefined ? 'GET' : methodMatch?.[2]?.toUpperCase();
+    add(resolveReference(raw, baseUrl, 'api-reference', method));
+  }
+  for (const match of script.matchAll(/\baxios\.(get|post|put|patch|delete|head|options)\s*\(\s*(['"])([^'"\r\n]+)\2/giu)) {
+    const raw = match[3] ?? '';
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[1] ?? 'GET').toUpperCase()));
+  }
+  for (const match of script.matchAll(/\.open\s*\(\s*(['"])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*(['"])([^'"\r\n]+)\3/giu)) {
+    const raw = match[4] ?? '';
+    if (!raw.includes('$' + '{')) add(resolveReference(raw, baseUrl, 'api-reference', (match[2] ?? 'GET').toUpperCase()));
+  }
+  return [...references.values()];
 }
 
 /**
@@ -115,6 +161,9 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
   const add = (reference: DiscoveredReference | undefined): void => {
     if (!reference) return;
     const key = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
+    if (reference.kind === 'api-reference' && reference.method !== undefined) {
+      references.delete(`${reference.kind}::${reference.url}`);
+    }
     references.set(key, reference);
   };
 
@@ -125,7 +174,8 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
 
   for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form\s*>/giu)) {
     const tag = `<form ${match[1] ?? ''}>`;
-    const method = (readAttribute(tag, 'method') ?? 'GET').toUpperCase();
+    const candidateMethod = (readAttribute(tag, 'method') ?? 'GET').trim().toUpperCase();
+    const method = /^[A-Z][A-Z0-9-]{0,31}$/u.test(candidateMethod) ? candidateMethod : 'GET';
     const reference = resolveReference(
       readAttribute(tag, 'action') ?? effectiveBaseUrl,
       effectiveBaseUrl,
@@ -134,7 +184,7 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     );
     if (!reference) continue;
 
-    const parameters = new Set<string>();
+    const parameters = new Set<string>(reference.parameters ?? []);
     for (const field of (match[2] ?? '').matchAll(/<(?:input|select|textarea)\b[^>]*>/giu)) {
       const name = readAttribute(field[0], 'name');
       if (name) parameters.add(name);
@@ -149,9 +199,10 @@ export function extractHtmlReferences(html: string, baseUrl: string): Discovered
     add(resolveReference(readAttribute(match[0], 'src'), effectiveBaseUrl, 'script'));
   }
 
-  const apiPattern = /(["'])(\/(?:api(?:\/|$)|graphql(?:\/|$)|rest(?:\/|$)|v\d+\/)[^"'\s<>]*)\1/giu;
-  for (const match of html.matchAll(apiPattern)) {
-    add(resolveReference(match[2], effectiveBaseUrl, 'api-reference'));
+  for (const scriptMatch of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)) {
+    for (const reference of extractJavaScriptReferences(scriptMatch[1] ?? '', effectiveBaseUrl)) {
+      add(reference);
+    }
   }
 
   return [...references.values()];
@@ -190,28 +241,21 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
   });
 }
 
-function isPotentiallyStateChangingUrl(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl);
-    const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
-    if (riskySegment.test(url.pathname)) return true;
-    for (const [key, value] of url.searchParams) {
-      if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
+function validateOptions(options: CrawlOptions): Required<Omit<CrawlOptions, 'signal'>> & { signal: AbortSignal | undefined } {
   const normalized = {
     maxPages: options.maxPages ?? 25,
     maxDepth: options.maxDepth ?? 2,
     timeoutMs: options.timeoutMs ?? 10_000,
+    maxDurationMs: options.maxDurationMs ?? 120_000,
+    minRequestIntervalMs: options.minRequestIntervalMs ?? 0,
     maxResponseBytes: options.maxResponseBytes ?? 1_000_000,
+    signal: options.signal,
     probeOptions: options.probeOptions ?? false,
     discoverSitemaps: options.discoverSitemaps ?? false,
+    discoverScripts: options.discoverScripts ?? false,
+    discoverOpenApi: options.discoverOpenApi ?? false,
     headers: options.headers ?? {},
+    cookies: options.cookies ?? [],
   };
 
   if (
@@ -224,9 +268,13 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
     !Number.isSafeInteger(normalized.timeoutMs) ||
     normalized.timeoutMs < 1 ||
     normalized.timeoutMs > 120_000 ||
+    !Number.isSafeInteger(normalized.minRequestIntervalMs) || normalized.minRequestIntervalMs < 0 || normalized.minRequestIntervalMs > 60_000 ||
     typeof normalized.probeOptions !== 'boolean' ||
     typeof normalized.discoverSitemaps !== 'boolean' ||
+    typeof normalized.discoverScripts !== 'boolean' ||
+    typeof normalized.discoverOpenApi !== 'boolean' ||
     normalized.headers === null || typeof normalized.headers !== 'object' || Array.isArray(normalized.headers) ||
+    !Array.isArray(normalized.cookies) || normalized.cookies.length > 1000 ||
     !Number.isSafeInteger(normalized.maxResponseBytes) ||
     normalized.maxResponseBytes < 1 ||
     normalized.maxResponseBytes > 10_000_000
@@ -236,6 +284,63 @@ function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
 
   return normalized;
 }
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function extractOpenApiReferences(
+  document: unknown,
+  baseUrl: string,
+  scope: BlackboxScope,
+): DiscoveredReference[] {
+  if (!isJsonRecord(document) || !isJsonRecord(document.paths)) return [];
+  const references = new Map<string, DiscoveredReference>();
+  const supportedMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
+  const pathEntries = Object.entries(document.paths).slice(0, 500);
+
+  for (const [rawPath, rawPathItem] of pathEntries) {
+    if (rawPath.length === 0 || rawPath.length > 2048 || !isJsonRecord(rawPathItem)) continue;
+    let decision: ReturnType<typeof validateTargetUrl>;
+    try {
+      decision = validateTargetUrl(new URL(rawPath, baseUrl).toString(), scope);
+    } catch {
+      continue;
+    }
+    if (!decision.allowed || new URL(decision.normalizedUrl).origin !== new URL(baseUrl).origin) continue;
+
+    const sharedParameters = Array.isArray(rawPathItem.parameters) ? rawPathItem.parameters : [];
+    for (const [rawMethod, rawOperation] of Object.entries(rawPathItem)) {
+      const method = rawMethod.toLowerCase();
+      if (!supportedMethods.has(method) || !isJsonRecord(rawOperation)) continue;
+      const operationParameters = Array.isArray(rawOperation.parameters) ? rawOperation.parameters : [];
+      const parameters = [...sharedParameters, ...operationParameters]
+        .filter(isJsonRecord)
+        .filter(parameter =>
+          (parameter.in === 'query' || parameter.in === 'path') &&
+          typeof parameter.name === 'string' &&
+          parameter.name.length > 0 &&
+          parameter.name.length <= 128,
+        )
+        .map(parameter => parameter.name as string);
+      const key = `${decision.normalizedUrl}:${method.toUpperCase()}`;
+      const previous = references.get(key);
+      const uniqueParameters = [...new Set([
+        ...(previous?.parameters ?? []),
+        ...parameters,
+      ])].slice(0, 50);
+      references.set(key, {
+        url: decision.normalizedUrl,
+        kind: 'api-reference',
+        method: method.toUpperCase(),
+        ...(uniqueParameters.length > 0 && { parameters: uniqueParameters }),
+      });
+      if (references.size >= 500) return [...references.values()];
+    }
+  }
+
+  return [...references.values()];
+}
+
 /**
  * Conservative, sequential HTML crawler. Every request is passed through the scoped
  * safe HTTP client; out-of-scope links are discarded before DNS resolution or transport.
@@ -253,9 +358,33 @@ export async function crawlTarget(
     throw new Error(`Crawl start URL rejected by scope: ${startDecision.code}`);
   }
 
-  const hasAuthHeaders = Object.keys(limits.headers).length > 0;
-  if (hasAuthHeaders && isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
-    throw new Error('Authenticated crawl blocked a potentially state-changing starting URL.');
+  const crawlDeadlineAt = Date.now() + limits.maxDurationMs;
+  const requestWithinBudget: SafeRequest = async (url, requestScope, requestOptions) => {
+    if (limits.signal?.aborted) {
+      throw new Error('Crawl was cancelled by the caller.');
+    }
+    const remainingMs = crawlDeadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error('Crawl exceeded its total duration limit.');
+    }
+    const requestedTimeoutMs = requestOptions?.timeoutMs ?? limits.timeoutMs;
+    return request(url, requestScope, {
+      ...requestOptions,
+      ...(limits.signal !== undefined && { signal: limits.signal }),
+      timeoutMs: Math.min(requestedTimeoutMs, remainingMs),
+      minRequestIntervalMs: Math.max(requestOptions?.minRequestIntervalMs ?? 0, limits.minRequestIntervalMs),
+    });
+  };
+  const hasCredentials = Object.keys(limits.headers).length > 0 || limits.cookies.length > 0;
+  const startOrigin = new URL(startDecision.normalizedUrl).origin;
+  const hasCredentialsForUrl = (rawUrl: string): boolean =>
+    hasCredentials && new URL(rawUrl).origin === startOrigin;
+  const headersForUrl = (rawUrl: string): Readonly<Record<string, string>> =>
+    hasCredentialsForUrl(rawUrl) ? limits.headers : {};
+  const cookiesForUrl = (rawUrl: string): readonly SafeHttpCookie[] =>
+    hasCredentialsForUrl(rawUrl) ? limits.cookies : [];
+  if (isPotentiallyStateChangingUrl(startDecision.normalizedUrl)) {
+    throw new Error('Crawl blocked a potentially state-changing starting URL.');
   }
 
   const queue: QueueItem[] = [{ url: startDecision.normalizedUrl, depth: 0 }];
@@ -273,12 +402,13 @@ export async function crawlTarget(
     let sitemapCandidates: string[] = [];
 
     try {
-      const robotsResponse = await request(robotsUrl, scope, {
+      const robotsResponse = await requestWithinBudget(robotsUrl, scope, {
         method: 'GET',
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
         maxRedirects: 2,
-        headers: limits.headers,
+        headers: headersForUrl(robotsUrl),
+        cookies: cookiesForUrl(robotsUrl),
       });
       const robotsText = robotsResponse.body.toString('utf8');
       for (const match of robotsText.matchAll(/^\s*disallow\s*:\s*(\/[^\s]*)\s*$/gimu)) {
@@ -311,12 +441,13 @@ export async function crawlTarget(
       if (!sitemapDecision.allowed) continue;
 
       try {
-        const sitemapResponse = await request(sitemapDecision.normalizedUrl, scope, {
+        const sitemapResponse = await requestWithinBudget(sitemapDecision.normalizedUrl, scope, {
           method: 'GET',
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: Math.min(limits.maxResponseBytes, 1_000_000),
           maxRedirects: 2,
-          headers: limits.headers,
+          headers: headersForUrl(sitemapDecision.normalizedUrl),
+          cookies: cookiesForUrl(sitemapDecision.normalizedUrl),
         });
         const xml = sitemapResponse.body.toString('utf8');
         const locations = [...xml.matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc\s*>/giu)]
@@ -330,7 +461,7 @@ export async function crawlTarget(
             if (!decision.allowed) continue;
             const url = decision.normalizedUrl;
             if (isRobotsDisallowed(new URL(url).pathname, robotsDisallowedPaths)) continue;
-            if (hasAuthHeaders && isPotentiallyStateChangingUrl(url)) continue;
+            if (isPotentiallyStateChangingUrl(url)) continue;
             sitemapUrls.add(url);
             discoveredUrls.add(url);
             if (limits.maxDepth >= 1 && !queued.has(url) && !visited.has(url) && queue.length < limits.maxPages * 2) {
@@ -351,6 +482,9 @@ export async function crawlTarget(
     }
   }
 
+  let scriptsFetched = 0;
+  let sourceMapsFetched = 0;
+
   while (queue.length > 0 && pages.length < limits.maxPages) {
     const item = queue.shift();
     if (!item || visited.has(item.url)) continue;
@@ -359,12 +493,13 @@ export async function crawlTarget(
     let response: SafeHttpResponse;
 
     try {
-      response = await request(item.url, scope, {
+      response = await requestWithinBudget(item.url, scope, {
         method: 'GET',
         timeoutMs: limits.timeoutMs,
         maxResponseBytes: limits.maxResponseBytes,
         maxRedirects: 3,
-        headers: limits.headers,
+        headers: headersForUrl(item.url),
+        cookies: cookiesForUrl(item.url),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -381,12 +516,13 @@ export async function crawlTarget(
 
     if (limits.probeOptions) {
       try {
-        const optionsResponse = await request(item.url, scope, {
+        const optionsResponse = await requestWithinBudget(item.url, scope, {
           method: 'OPTIONS',
           timeoutMs: limits.timeoutMs,
           maxResponseBytes: limits.maxResponseBytes,
           maxRedirects: 3,
-          headers: limits.headers,
+          headers: headersForUrl(item.url),
+          cookies: cookiesForUrl(item.url),
         });
         const methodAnalysis = analyzeAllowedMethods(optionsResponse.headers);
         allowedMethods = methodAnalysis.methods;
@@ -433,13 +569,99 @@ export async function crawlTarget(
       .map(reference => {
         const decision = validateTargetUrl(reference.url, scope);
         if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) return undefined;
-        if (hasAuthHeaders && isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
+        if (isPotentiallyStateChangingUrl(decision.normalizedUrl)) return undefined;
         return {
           ...reference,
           url: decision.normalizedUrl,
         };
       })
       .filter((reference): reference is DiscoveredReference => reference !== undefined);
+
+    const scriptFindings: HeaderFinding[] = [];
+    if (limits.discoverScripts && scriptsFetched < 10) {
+      const pageOrigin = new URL(response.url).origin;
+      const scriptReferences = references.filter(reference => reference.kind === 'script');
+      for (const scriptReference of scriptReferences) {
+        if (scriptsFetched >= 10) break;
+        const scriptUrl = new URL(scriptReference.url);
+        if (scriptUrl.origin !== pageOrigin) continue;
+        if (isPotentiallyStateChangingUrl(scriptReference.url)) continue;
+        scriptsFetched++;
+        try {
+          const scriptResponse = await requestWithinBudget(scriptReference.url, scope, {
+            method: 'GET',
+            timeoutMs: limits.timeoutMs,
+            maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
+            maxRedirects: 2,
+            headers: headersForUrl(scriptReference.url),
+            cookies: cookiesForUrl(scriptReference.url),
+          });
+          const scriptContentType = getHeaderValue(scriptResponse.headers, 'content-type').toLowerCase();
+          const finalUrl = new URL(scriptResponse.url);
+          if (finalUrl.origin !== pageOrigin || !/(?:javascript|ecmascript)/iu.test(scriptContentType) && !/\.m?js(?:$|[?#])/iu.test(finalUrl.pathname)) {
+            continue;
+          }
+          const scriptText = scriptResponse.body.toString('utf8');
+          const staticReferences = extractJavaScriptReferences(scriptText, scriptResponse.url);
+          for (const staticReference of staticReferences) {
+            const decision = validateTargetUrl(staticReference.url, scope);
+            if (!decision.allowed) continue;
+            if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
+            if (isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
+            references.push({ ...staticReference, url: decision.normalizedUrl });
+          }
+
+          const sourceMapReference = /(?:\/\/[#@]\s*sourceMappingURL\s*=\s*([^\s*]+)|\/\*[#@]\s*sourceMappingURL\s*=\s*([^\s*]+)\s*\*\/)/u.exec(scriptText);
+          const rawSourceMapUrl = sourceMapReference?.[1] ?? sourceMapReference?.[2];
+          if (rawSourceMapUrl && !rawSourceMapUrl.startsWith('data:') && sourceMapsFetched < 10) {
+            sourceMapsFetched++;
+            try {
+              const sourceMapUrl = new URL(rawSourceMapUrl, scriptResponse.url);
+              const sourceMapDecision = validateTargetUrl(sourceMapUrl.toString(), scope);
+              if (sourceMapUrl.origin !== pageOrigin || !sourceMapDecision.allowed ||
+                  isRobotsDisallowed(sourceMapUrl.pathname, robotsDisallowedPaths) ||
+                  isPotentiallyStateChangingUrl(sourceMapUrl)) continue;
+              const sourceMapResponse = await requestWithinBudget(sourceMapDecision.normalizedUrl, scope, {
+                method: 'GET',
+                timeoutMs: limits.timeoutMs,
+                maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
+                maxRedirects: 0,
+                followRedirects: false,
+                headers: headersForUrl(sourceMapDecision.normalizedUrl),
+                cookies: cookiesForUrl(sourceMapDecision.normalizedUrl),
+              });
+              if (sourceMapResponse.statusCode < 200 || sourceMapResponse.statusCode >= 300 ||
+                  new URL(sourceMapResponse.url).origin !== pageOrigin) continue;
+              const sourceMapText = sourceMapResponse.body.toString('utf8');
+              const possibleSecretFindings = analyzePossibleSecretExposure(
+                sourceMapText,
+                getHeaderValue(sourceMapResponse.headers, 'content-type') || 'application/json',
+              );
+              scriptFindings.push(...possibleSecretFindings);
+              let sourceMap: unknown;
+              try { sourceMap = JSON.parse(sourceMapText) as unknown; } catch { continue; }
+              if (!isJsonRecord(sourceMap) || sourceMap.version !== 3 ||
+                  !Array.isArray(sourceMap.sources) || typeof sourceMap.mappings !== 'string') continue;
+              scriptFindings.push({
+                id: 'public-source-map',
+                title: 'Public JavaScript source map is accessible',
+                severity: 'low',
+                evidence: `An in-scope JavaScript source map was publicly retrievable and contained ${Math.min(sourceMap.sources.length, 100_000)} source entries. Source contents and file names are not retained.`,
+                recommendation: 'Review whether original source files or sensitive implementation details should be publicly distributed; remove private source content from production maps.',
+              });
+            } catch {
+              // An unavailable or unsafe source map is not a finding.
+            }
+          }
+        } catch (error) {
+          failures.push({
+            url: scriptReference.url,
+            code: 'SCRIPT_FETCH_FAILED',
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
 
     const uniqueLinks = [...new Set(
       references
@@ -464,6 +686,7 @@ export async function crawlTarget(
         ...analyzeTransportSecurity(item.url, response.url, references),
         ...exposureFindings,
         ...methodFindings,
+        ...scriptFindings,
       ],
     });
 
@@ -479,6 +702,84 @@ export async function crawlTarget(
         queued.add(link);
         queue.push({ url: link, depth: item.depth + 1 });
       }
+    }
+  }
+
+  if (limits.discoverOpenApi && pages.length > 0) {
+    const candidates = [
+      '/.well-known/openapi.json',
+      '/openapi.json',
+      '/swagger.json',
+      '/v3/api-docs',
+      '/api-docs',
+    ];
+    const openApiReferences = new Map<string, DiscoveredReference>();
+
+    for (const candidate of candidates) {
+      const candidateUrl = new URL(candidate, startOrigin).toString();
+      const decision = validateTargetUrl(candidateUrl, scope);
+      if (!decision.allowed || isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) {
+        continue;
+      }
+
+      try {
+        const response = await requestWithinBudget(decision.normalizedUrl, scope, {
+          method: 'GET',
+          timeoutMs: limits.timeoutMs,
+          maxResponseBytes: Math.min(limits.maxResponseBytes, 512_000),
+          headers: headersForUrl(decision.normalizedUrl),
+          cookies: cookiesForUrl(decision.normalizedUrl),
+        });
+        if (
+          response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          new URL(response.url).origin !== startOrigin
+        ) continue;
+
+        let document: unknown;
+        try {
+          document = JSON.parse(response.body.toString('utf8')) as unknown;
+        } catch {
+          continue;
+        }
+        for (const reference of extractOpenApiReferences(document, startDecision.normalizedUrl, scope)) {
+          const key = `${reference.url}:${reference.method ?? ''}`;
+          openApiReferences.set(key, reference);
+          discoveredUrls.add(reference.url);
+          if (openApiReferences.size >= 500) break;
+        }
+        if (openApiReferences.size >= 500) break;
+      } catch {
+        failures.push({
+          url: decision.normalizedUrl,
+          code: 'OPENAPI_DISCOVERY_FAILED',
+          message: 'OpenAPI document could not be retrieved safely.',
+        });
+      }
+    }
+
+    if (openApiReferences.size > 0) {
+      const mergedReferences = new Map<string, DiscoveredReference>();
+      for (const reference of [...pages[0]!.references, ...openApiReferences.values()]) {
+        const key = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
+        const previous = mergedReferences.get(key);
+        if (!previous) {
+          mergedReferences.set(key, reference);
+          continue;
+        }
+        const parameters = [...new Set([
+          ...(previous.parameters ?? []),
+          ...(reference.parameters ?? []),
+        ])].slice(0, 50);
+        mergedReferences.set(key, {
+          ...previous,
+          ...(parameters.length > 0 && { parameters }),
+        });
+      }
+      pages[0] = {
+        ...pages[0]!,
+        references: [...mergedReferences.values()],
+      };
     }
   }
 

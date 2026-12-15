@@ -15,7 +15,7 @@
  * Business logic is delegated to services in src/services/.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ApplicationFailure, Context, heartbeat } from '@temporalio/activity';
@@ -111,6 +111,13 @@ import {
 } from '../types/run-state.js';
 import { failureType, type WorkflowFailureType } from '../types/workflow-failures.js';
 import { atomicWrite, fileExists, readJson } from '../utils/file-io.js';
+import {
+  runBlackboxAssessment,
+} from '../blackbox/assessment.js';
+import { discoverWithPlaywright } from '../blackbox/browser-discovery.js';
+import { createPlaywrightStorageStateForOrigin, loadPlaywrightStorageState, parsePlaywrightStorageState, parsePlaywrightLocalStorageInventory } from '../blackbox/playwright-storage-state.js';
+import type { BlackboxScope } from '../blackbox/scope.js';
+import { syncFindingStore } from '../blackbox/findings-store.js';
 import { createActivityLogger } from './activity-logger.js';
 import type {
   AgentMetrics,
@@ -162,6 +169,8 @@ export interface ActivityInput {
   stateContext?: 'fresh' | 'resume';
   /** Operational route label; no customer path crosses workflow history. */
   customerOutputRoute?: 'workspace' | 'mounted';
+  /** Explicit written-authorization attestation for scoped Blackbox activity. */
+  blackboxAuthorized?: boolean;
 
   // Vuln classes whose pipeline failed. Set before the report stage on a partial run so the
   // report marks them "not assessed" instead of asserting no findings were present.
@@ -1117,6 +1126,183 @@ export async function runAuthenticationValidation(input: ActivityInput): Promise
     throw failure;
   } finally {
     clearInterval(heartbeatInterval);
+  }
+}
+
+/**
+ * Run the optional passive Blackbox assessment inside the durable Shannon workflow.
+ * The scope is pinned to the exact target origin; authenticated cookies are loaded only
+ * from the private storage state created by the preceding browser login activity.
+ */
+export interface BlackboxAssessmentActivityResult {
+  readonly pagesVisited: number;
+  readonly observations: number;
+  readonly endpointReferences: number;
+  readonly parameterNames: number;
+}
+
+async function hasRealDirectoryPath(directoryPath: string): Promise<boolean> {
+  const absolutePath = path.resolve(directoryPath);
+  const root = path.parse(absolutePath).root;
+  let current = root;
+  try {
+    const rootInfo = await fs.lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return false;
+    for (const segment of path.relative(root, absolutePath).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = await fs.lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runBlackboxAssessmentActivity(
+  input: ActivityInput,
+): Promise<BlackboxAssessmentActivityResult> {
+  if (input.blackboxAuthorized !== true) {
+    throw ApplicationFailure.nonRetryable(
+      'Blackbox assessment requires an explicit written-authorization attestation.',
+      failureType('ConfigurationError'),
+    );
+  }
+
+  const startedAt = Date.now();
+  const cancellationSignal = Context.current().cancellationSignal;
+  const heartbeatInterval = setInterval(() => {
+    heartbeat({
+      phase: 'blackbox-assessment',
+      elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+    });
+  }, HEARTBEAT_INTERVAL_MS);
+
+  let browserStateFile: string | undefined;
+  try {
+    const logger = createActivityLogger();
+    const target = new URL(input.webUrl);
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+      throw ApplicationFailure.nonRetryable(
+        'Blackbox assessment requires an HTTP or HTTPS target.',
+        failureType('ConfigurationError'),
+      );
+    }
+
+    const scope: BlackboxScope = {
+      allowedHosts: [target.hostname],
+      allowedPorts: [target.port ? Number(target.port) : target.protocol === 'https:' ? 443 : 80],
+    };
+
+    const outputDirectory = path.join(
+      deliverablesDir(input.repoPath, input.deliverablesSubdir),
+      'blackbox',
+    );
+    const outputParent = path.dirname(outputDirectory);
+    if (!await hasRealDirectoryPath(outputParent)) {
+      throw new Error('Blackbox output parent path must contain only real directories.');
+    }
+    await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
+    if (!await hasRealDirectoryPath(outputDirectory)) {
+      throw new Error('Blackbox output path must contain only real directories.');
+    }
+    if (process.platform !== 'win32') await fs.chmod(outputDirectory, 0o700);
+
+    const sessionMetadata = buildSessionMetadata(input);
+    const stateFile = authStateFile(sessionMetadata);
+    const hasStorageState = await fileExists(stateFile);
+    const storageState = hasStorageState ? await loadPlaywrightStorageState(stateFile) : undefined;
+    const cookies = storageState === undefined ? [] : parsePlaywrightStorageState(storageState);
+    const localStorageInventory = storageState === undefined
+      ? { origin: target.origin, keyCount: 0, keys: [] as string[] }
+      : parsePlaywrightLocalStorageInventory(storageState, target.origin);
+    const browserStorageState = storageState === undefined
+      ? { cookies: [], origins: [] as readonly { origin: string; localStorage: readonly { name: string; value: string }[] }[] }
+      : createPlaywrightStorageStateForOrigin(storageState, target.origin);
+    const hasBrowserCredentials = browserStorageState.cookies.length > 0 ||
+      browserStorageState.origins.some(origin => origin.localStorage.length > 0);
+    if (hasBrowserCredentials && target.protocol !== 'https:') {
+      throw ApplicationFailure.nonRetryable(
+        'Authenticated Blackbox browser replay requires HTTPS.',
+        failureType('ConfigurationError'),
+      );
+    }
+    browserStateFile = path.join(outputDirectory, `.browser-state-${randomUUID()}.json`);
+    await fs.writeFile(browserStateFile, JSON.stringify(browserStorageState), { flag: 'wx', mode: 0o600 });
+    if (process.platform !== 'win32') await fs.chmod(browserStateFile, 0o600);
+    if (hasStorageState && cookies.length === 0) {
+      logger.warn('Playwright storage state contains no cookies; browser discovery may still use same-origin localStorage.');
+    }
+    if (cookies.length > 0 && target.protocol !== 'https:') {
+      throw ApplicationFailure.nonRetryable(
+        'Authenticated Blackbox cookie replay requires HTTPS.',
+        failureType('ConfigurationError'),
+      );
+    }
+    logger.info('Starting scoped passive Blackbox assessment', {
+      targetHost: target.hostname,
+      authenticatedCookies: cookies.length,
+      sameOriginLocalStorageKeys: localStorageInventory.keyCount,
+    });
+
+    const browserCrawl = await discoverWithPlaywright(input.webUrl, browserStateFile, {
+      maxPages: 25,
+      maxDepth: 2,
+      timeoutMs: 10_000,
+      maxDurationMs: 300_000,
+      maxRequests: 1000,
+      signal: cancellationSignal,
+      scope,
+    });
+    const result = await runBlackboxAssessment(input.webUrl, scope, {
+      maxPages: 25,
+      maxDepth: 2,
+      timeoutMs: 10_000,
+      maxDurationMs: 300_000,
+      maxResponseBytes: 1_000_000,
+      signal: cancellationSignal,
+      discoverSitemaps: true,
+      discoverScripts: true,
+      discoverOpenApi: true,
+      probeOptions: true,
+      localStorageInventory,
+      browserCrawl,
+      ...(input.assessmentDate !== undefined && { generatedAt: `${input.assessmentDate}T00:00:00.000Z` }),
+      ...(cookies.length > 0 && { cookies }),
+    });
+
+    const files: ReadonlyArray<readonly [string, string]> = [
+      ['report.json', JSON.stringify(result.report, null, 2)],
+      ['report.md', result.markdown],
+      ['report.sarif', JSON.stringify(result.sarif, null, 2)],
+    ];
+    for (const [filename, contents] of files) {
+      const outputPath = path.join(outputDirectory, filename);
+      await atomicWrite(outputPath, contents);
+      if (process.platform !== 'win32') await fs.chmod(outputPath, 0o600);
+    }
+    await syncFindingStore(
+      path.join(outputDirectory, 'findings.json'),
+      result.report,
+      result.report.generatedAt,
+    );
+
+    logger.info('Blackbox assessment completed', {
+      pagesVisited: result.report.summary.pagesVisited,
+      observations: result.report.summary.observations,
+      endpointReferences: result.report.summary.endpointReferences,
+      parameterNames: result.report.summary.parameterNames,
+    });
+
+    return {
+      pagesVisited: result.report.summary.pagesVisited,
+      observations: result.report.summary.observations,
+      endpointReferences: result.report.summary.endpointReferences,
+      parameterNames: result.report.summary.parameterNames,
+    };
+  } finally {
+    clearInterval(heartbeatInterval);
+    if (browserStateFile !== undefined) await fs.rm(browserStateFile, { force: true });
   }
 }
 

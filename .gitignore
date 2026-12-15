@@ -10,3 +10,4 @@ repos/
 blackbox-headers.json
 blackbox-results/
 blackbox-auth-results/
+blackbox-findings.json

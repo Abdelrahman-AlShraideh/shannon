@@ -1,6 +1,9 @@
 import type { CrawlResult } from './crawler.js';
+import { looksSecretShaped } from '../audit/safe-fields.js';
 import type { HeaderFinding, HeaderFindingSeverity } from './security-headers.js';
 import type { AiTriageResult } from './ai-triage.js';
+import { analyzeParameterInventory, sanitizeParameterName, type ParameterInventoryEntry } from './parameter-analysis.js';
+import type { SafeTransactionSuiteResult } from './transaction-tests.js';
 
 export interface BlackboxReportFinding extends HeaderFinding {
   readonly url: string;
@@ -16,17 +19,21 @@ export interface BlackboxReport {
     readonly requestFailures: number;
     readonly observations: number;
     readonly endpointReferences: number;
+    readonly parameterNames: number;
     readonly aiHypotheses: number;
     readonly sitemapDiscovered: number;
     readonly robotsHints: number;
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
-  readonly failures: CrawlResult['failures'];
+  readonly failures: readonly { readonly url: string; readonly code: string }[];
+  readonly parameterInventory: readonly ParameterInventoryEntry[];
+  readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
   readonly sitemapUrls: readonly string[];
   readonly robotsDisallowedPaths: readonly string[];
   readonly aiTriage?: AiTriageResult;
   readonly aiTriageError?: string;
+  readonly transactionTests?: SafeTransactionSuiteResult;
 }
 
 export interface SarifLog {
@@ -65,31 +72,50 @@ export interface SarifLog {
   }];
 }
 
-const SENSITIVE_QUERY_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
 const SENSITIVE_PATH_MARKERS = new Set([
   'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
   'magic-link', 'verify', 'verification', 'token', 'access-token',
   'refresh-token', 'session-token',
 ]);
 
-function redactUrl(rawUrl: string): string {
+function sanitizeContentType(rawContentType: string): string {
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : '[REDACTED]';
+}
+
+export function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
-    for (const key of [...url.searchParams.keys()]) {
-      if (SENSITIVE_QUERY_KEY.test(key)) {
-        url.searchParams.set(key, '[REDACTED]');
+    url.username = '';
+    url.password = '';
+    url.hash = '';
+    const queryEntries = [...url.searchParams.entries()];
+    if (queryEntries.length > 0) {
+      url.search = '';
+      for (const [key] of queryEntries) {
+        url.searchParams.append(
+          sanitizeParameterName(key),
+          '[REDACTED]',
+        );
       }
     }
     const segments = url.pathname.split('/');
     for (let index = 1; index < segments.length; index++) {
-      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+      const previous = decodeURIComponent(segments[index - 1] ?? '').toLowerCase();
+      const current = decodeURIComponent(segments[index] ?? '');
+      if (
+        SENSITIVE_PATH_MARKERS.has(previous) ||
+        looksSecretShaped(current)
+      ) {
         segments[index] = '[REDACTED]';
       }
     }
     url.pathname = segments.join('/');
     return url.toString();
   } catch {
-    return rawUrl;
+    return '[REDACTED_URL]';
   }
 }
 
@@ -116,6 +142,7 @@ function markdownInline(value: string): string {
     .replaceAll('`', '')
     .replaceAll('*', '')
     .replaceAll('_', '')
+    .replaceAll('~', '')
     .replaceAll('|', '')
     .replaceAll('#', '')
     .replaceAll('<', '')
@@ -123,14 +150,17 @@ function markdownInline(value: string): string {
     .replaceAll('[', '')
     .replaceAll(']', '')
     .replaceAll('(', '')
-    .replaceAll(')', '');
+    .replaceAll(')', '')
+    .slice(0, 2048);
 }
 function markdownCell(value: string): string {
   return value
+    .replace(/[\r\n]+/gu, ' ')
     .replace(/\\/gu, '\\\\')
     .replace(/\|/gu, '\\|')
     .replace(/[<>]/gu, '')
-    .replace(/[\r\n]+/gu, ' ');
+    .replace(/([*_~\x60\[\]()#+!])/gu, '\\$1')
+    .slice(0, 2048);
 }
 
 export function createBlackboxReport(
@@ -138,19 +168,29 @@ export function createBlackboxReport(
   generatedAt = new Date().toISOString(),
   aiTriage?: AiTriageResult,
   aiTriageError?: string,
+  localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] },
+  transactionTests?: SafeTransactionSuiteResult,
 ): BlackboxReport {
-  const pages = crawl.pages.map(page => ({
-    ...page,
-    url: redactUrl(page.url),
-    links: page.links.map(redactUrl),
-    references: page.references.map(reference => ({
-      ...reference,
-      url: redactUrl(reference.url),
-    })),
-  }));
+  const pages = crawl.pages.map(page => {
+    const safePage = { ...page };
+    delete safePage.title;
+    return {
+      ...safePage,
+      contentType: sanitizeContentType(page.contentType),
+      url: redactUrl(page.url),
+      links: page.links.map(redactUrl),
+      references: page.references.map(reference => ({
+        ...reference,
+        url: redactUrl(reference.url),
+        ...(reference.parameters !== undefined && {
+          parameters: reference.parameters.map(sanitizeParameterName),
+        }),
+      })),
+    };
+  });
   const failures = crawl.failures.map(failure => ({
-    ...failure,
     url: redactUrl(failure.url),
+    code: failure.code,
   }));
   const sanitizedAiTriage = aiTriage === undefined
     ? undefined
@@ -159,6 +199,27 @@ export function createBlackboxReport(
         hypotheses: aiTriage.hypotheses.map(hypothesis => ({
           ...hypothesis,
           evidenceUrls: hypothesis.evidenceUrls.map(redactUrl),
+        })),
+      };
+
+  const sanitizedTransactionTests = transactionTests === undefined
+    ? undefined
+    : {
+        ...transactionTests,
+        authorizationDiscoveries: transactionTests.authorizationDiscoveries.map(discovery => ({
+          ...discovery,
+          collectionUrl: redactUrl(discovery.collectionUrl),
+        })),
+        authorizationChecks: transactionTests.authorizationChecks.map(check => ({
+          ...check,
+          url: redactUrl(check.url),
+        })),
+        scenarios: transactionTests.scenarios.map(scenario => ({
+          ...scenario,
+          steps: scenario.steps.map(step => ({
+            ...step,
+            url: redactUrl(step.url),
+          })),
         })),
       };
 
@@ -181,6 +242,9 @@ export function createBlackboxReport(
       endpointReferences: new Set(crawl.pages.flatMap(page =>
         page.references.map(reference => `${reference.kind}:${reference.method ?? ''}:${reference.url}`),
       )).size,
+      parameterNames: new Set(crawl.pages.flatMap(page =>
+        page.references.flatMap(reference => reference.parameters ?? []),
+      )).size,
       aiHypotheses: sanitizedAiTriage?.hypotheses.length ?? 0,
       sitemapDiscovered: crawl.sitemapUrls.length,
       robotsHints: crawl.robotsDisallowedPaths.length,
@@ -188,10 +252,19 @@ export function createBlackboxReport(
     findings,
     pages,
     failures,
+    parameterInventory: analyzeParameterInventory(crawl),
+    ...(localStorageInventory !== undefined && {
+      localStorageInventory: {
+        origin: redactUrl(localStorageInventory.origin),
+        keyCount: localStorageInventory.keys.map(sanitizeParameterName).filter(key => key.length > 0).length,
+        keys: localStorageInventory.keys.map(sanitizeParameterName).filter(key => key.length > 0),
+      },
+    }),
     sitemapUrls: crawl.sitemapUrls.map(redactUrl),
     robotsDisallowedPaths: crawl.robotsDisallowedPaths.map(path => redactPath(path, crawl.startUrl)),
     ...(sanitizedAiTriage !== undefined && { aiTriage: sanitizedAiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
+    ...(sanitizedTransactionTests !== undefined && { transactionTests: sanitizedTransactionTests }),
   };
 }
 
@@ -205,6 +278,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
     `- Request failures: ${report.summary.requestFailures}`,
     `- Observations: ${report.summary.observations}`,
     `- Endpoint references: ${report.summary.endpointReferences}`,
+    `- Parameter names discovered: ${report.summary.parameterNames}`,
     `- AI hypotheses (unverified): ${report.summary.aiHypotheses}`,
     `- Sitemap URLs discovered: ${report.summary.sitemapDiscovered}`,
     `- Robots disallow hints: ${report.summary.robotsHints}`,
@@ -230,6 +304,67 @@ export function renderMarkdownReport(report: BlackboxReport): string {
         '',
       );
     }
+  }
+
+  if (report.transactionTests !== undefined) {
+    const tests = report.transactionTests;
+    lines.push(
+      '## Read-Only Transaction and Authorization Checks',
+      '',
+      `- Overall status: ${tests.status}`,
+      `- Read-only scenarios: ${tests.scenarios.length}`,
+      `- Differential authorization checks: ${tests.authorizationChecks.length}`,
+      `- Automatic record discovery checks: ${tests.authorizationDiscoveries.length}`,
+      '',
+      '> A passed authorization comparison means only that the selected status codes matched the configured expectations. A needs-review result is not proof of unauthorized data access; no response bodies are retained.',
+      '',
+    );
+    for (const check of tests.authorizationChecks) {
+      lines.push(
+        `### Authorization check: ${markdownInline(check.id)}`,
+        '',
+        `- Status: ${check.status}`,
+        `- URL: ${markdownCell(check.url)}`,
+        `- Owner identity status: ${check.ownerStatusCode ?? check.ownerErrorCode ?? 'not run'}`,
+        `- Second test identity status: ${check.otherStatusCode ?? check.otherErrorCode ?? 'not run'}`,
+        '',
+      );
+    }
+    for (const discovery of tests.authorizationDiscoveries) {
+      lines.push(
+        `### Automatic record check: ${markdownInline(discovery.id)}`,
+        '',
+        `- Status: ${discovery.status}`,
+        `- Owner collection: ${markdownCell(discovery.collectionUrl)}`,
+        `- Records found in test account: ${discovery.recordsDiscovered}`,
+        `- Records checked under both identities: ${discovery.recordsTested}`,
+        `- Records accessible to second identity: ${discovery.otherIdentityAccessible}`,
+        ...(discovery.errorCode !== undefined ? [`- Review code: ${markdownInline(discovery.errorCode)}`] : []),
+        '',
+      );
+    }
+    for (const scenario of tests.scenarios) {
+      lines.push(`### Scenario: ${markdownInline(scenario.id)} — ${scenario.status}`, '');
+      for (const step of scenario.steps) {
+        lines.push(
+          `- ${markdownInline(step.id)}: ${step.method} ${markdownCell(step.url)} — ${step.statusCode ?? step.errorCode ?? 'not run'}`,
+        );
+      }
+      lines.push('');
+    }
+  }
+
+  if (report.localStorageInventory !== undefined) {
+    lines.push(
+      '## Same-Origin Browser Storage Inventory',
+      '',
+      `- Origin: ${markdownCell(report.localStorageInventory.origin)}`,
+      `- Non-secret key names: ${report.localStorageInventory.keyCount}`,
+      `- Keys: ${report.localStorageInventory.keys.map(markdownCell).join(', ') || 'None'}`,
+      '',
+      '> Storage values are intentionally excluded from this report and are never replayed by the HTTP crawler.',
+      '',
+    );
   }
 
   lines.push('## AI Triage Hypotheses', '');
@@ -278,9 +413,22 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const reference of references) {
       lines.push(
-        `| ${reference.kind} | ${reference.method ?? '—'} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
+        `| ${markdownCell(reference.kind)} | ${markdownCell(reference.method ?? '—')} | ${(reference.parameters ?? []).map(markdownCell).join(', ')} | ${markdownCell(reference.url)} |`,
       );
     }
+  }
+
+  lines.push('', '## Passive Parameter Inventory', '');
+  lines.push('Parameter names are heuristically categorized for analyst review. This is inventory only, not evidence of a vulnerability; no parameter values are stored.', '');
+  if (report.parameterInventory.length === 0) {
+    lines.push('No parameter names were discovered.', '');
+  } else {
+    lines.push('| Parameter | Category | Occurrences | References |');
+    lines.push('| --- | --- | ---: | ---: |');
+    for (const parameter of report.parameterInventory) {
+      lines.push(`| ${markdownCell(parameter.name)} | ${parameter.category} | ${parameter.occurrences} | ${parameter.referenceCount} |`);
+    }
+    lines.push('');
   }
 
   lines.push('', '## Robots.txt Disallow Hints', '');
@@ -320,7 +468,7 @@ export function renderMarkdownReport(report: BlackboxReport): string {
   } else {
     for (const failure of report.failures) {
       lines.push(
-        `- ${markdownInline(failure.code)}: ${markdownCell(failure.url)} — ${markdownInline(failure.message)}`,
+        `- ${markdownInline(failure.code)}: ${markdownCell(failure.url)} — Details omitted for safety.`,
       );
     }
     lines.push('');

@@ -7,12 +7,28 @@ import { validateTarget } from './target-validator.js';
 
 export type SafeHttpMethod = 'GET' | 'HEAD' | 'OPTIONS';
 
+export interface SafeHttpCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly domain: string;
+  readonly path: string;
+  /** Unix seconds; -1 denotes a session cookie. */
+  readonly expires: number;
+  readonly secure: boolean;
+}
+
 export interface SafeHttpOptions {
   method?: SafeHttpMethod;
   timeoutMs?: number;
+  /** Minimum gap between network requests made by this client instance. */
+  minRequestIntervalMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
+  /** Return redirect metadata without following the Location. */
+  followRedirects?: boolean;
   headers?: Readonly<Record<string, string>>;
+  cookies?: readonly SafeHttpCookie[];
+  signal?: AbortSignal;
 }
 
 export interface SafeHttpResponse {
@@ -78,6 +94,8 @@ const MAX_RESPONSE_BYTES = 10_000_000;
 const MAX_REDIRECTS = 10;
 const ALLOWED_AUTH_HEADERS = new Set([
   'authorization', 'cookie', 'x-api-key', 'x-auth-token', 'x-csrf-token', 'x-xsrf-token',
+  // Required by some coordinated disclosure programs to identify authorized research traffic.
+  'user-agent', 'x-hackerone', 'origin',
 ]);
 
 const requestOnce: SafeHttpTransport = (
@@ -234,11 +252,51 @@ const requestOnce: SafeHttpTransport = (
 
 export const safeNodeHttpTransport = requestOnce;
 
-function isPotentiallyStateChangingUrl(url: URL): boolean {
-  const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
-  if (riskySegment.test(url.pathname)) return true;
-  for (const [key, value] of url.searchParams) {
-    if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+export function isPotentiallyStateChangingUrl(rawUrl: string | URL): boolean {
+  let url: URL;
+  try {
+    url = rawUrl instanceof URL ? rawUrl : new URL(rawUrl);
+  } catch {
+    return true;
+  }
+  const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;._-]|$)/iu;
+  let pathname = url.pathname;
+  let pathDecodingComplete = false;
+  for (let depth = 0; depth < 4; depth++) {
+    const normalized = pathname.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/');
+    if (riskySegment.test(normalized)) return true;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(pathname);
+    } catch {
+      return true;
+    }
+    if (decoded === pathname) {
+      pathDecodingComplete = true;
+      break;
+    }
+    pathname = decoded;
+  }
+  if (!pathDecodingComplete) return true;
+
+  for (const [key, rawValue] of url.searchParams) {
+    if (!/^(?:action|operation|intent)$/iu.test(key)) continue;
+    let value = rawValue;
+    let valueDecodingComplete = false;
+    for (let depth = 0; depth < 3; depth++) {
+      if (/(?:logout|logoff|signout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+      try {
+        const decoded = decodeURIComponent(value);
+        if (decoded === value) {
+          valueDecodingComplete = true;
+          break;
+        }
+        value = decoded;
+      } catch {
+        return true;
+      }
+    }
+    if (!valueDecodingComplete) return true;
   }
   return false;
 }
@@ -266,10 +324,86 @@ function normalizeAuthHeaders(headers: Readonly<Record<string, string>> | undefi
   }
   return normalized;
 }
+function normalizeCookies(cookies: readonly SafeHttpCookie[] | undefined): SafeHttpCookie[] {
+  if (cookies === undefined) return [];
+  if (!Array.isArray(cookies) || cookies.length > 1000) {
+    throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Playwright cookie state must contain at most 1000 cookies.');
+  }
+  return cookies.map(cookie => {
+    if (
+      !cookie || typeof cookie !== 'object' ||
+      typeof cookie.name !== 'string' || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/u.test(cookie.name) ||
+      typeof cookie.value !== 'string' || cookie.value.length > 4096 ||
+      !/^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]*$/u.test(cookie.value) ||
+      typeof cookie.domain !== 'string' || cookie.domain.length > 253 ||
+      !/^\.?[a-z0-9.-]+$/iu.test(cookie.domain) ||
+      cookie.domain.includes('..') ||
+      typeof cookie.path !== 'string' || cookie.path.length > 4096 || !cookie.path.startsWith('/') ||
+      /[\r\n\x00-\x1f\x7f;]/u.test(cookie.path) ||
+      typeof cookie.expires !== 'number' || !Number.isFinite(cookie.expires) ||
+      (cookie.expires !== -1 && cookie.expires < 0) ||
+      typeof cookie.secure !== 'boolean'
+    ) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Playwright cookie state contains an invalid cookie.');
+    }
+    return {
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain.toLowerCase(),
+      path: cookie.path,
+      expires: cookie.expires,
+      secure: cookie.secure,
+    };
+  });
+}
+
+function cookieHeaderForUrl(cookies: readonly SafeHttpCookie[], url: URL): string | undefined {
+  const now = Date.now() / 1000;
+  const matching = cookies.filter(cookie => {
+    const domain = cookie.domain.startsWith('.') ? cookie.domain.slice(1) : cookie.domain;
+    const domainMatches = cookie.domain.startsWith('.')
+      ? url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+      : url.hostname === domain;
+    const pathMatches = url.pathname === cookie.path ||
+      url.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : `${cookie.path}/`);
+    return domainMatches && pathMatches &&
+      (cookie.expires === -1 || cookie.expires > now) &&
+      (!cookie.secure || url.protocol === 'https:');
+  }).sort((a, b) => b.path.length - a.path.length);
+
+  if (matching.length === 0) return undefined;
+  const header = matching.map(cookie => `${cookie.name}=${cookie.value}`).join('; ');
+  if (header.length > 8192) {
+    throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Matching Playwright cookies exceed the 8 KB request-header limit.');
+  }
+  return header;
+}
+
 export function createSafeHttpClient(
   transport: SafeHttpTransport = requestOnce,
   resolver?: SafeResolver,
 ) {
+  let nextRequestAt = 0;
+  let scheduling: Promise<void> = Promise.resolve();
+  const reserveRequestSlot = (intervalMs: number, signal: AbortSignal): Promise<void> => {
+    const scheduled = scheduling.then(async () => {
+      if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.');
+      const waitMs = Math.max(0, nextRequestAt - Date.now());
+      if (waitMs > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, waitMs);
+          const onAbort = () => { clearTimeout(timer); reject(signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.')); };
+          signal.addEventListener('abort', onAbort, { once: true });
+          if (signal.aborted) onAbort();
+        });
+      }
+      if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('HTTP request cancelled.');
+      nextRequestAt = Date.now() + intervalMs;
+    });
+    scheduling = scheduled.then(() => undefined, () => undefined);
+    return scheduled;
+  };
+
   return async function safeRequest(
     rawUrl: string,
     scope: BlackboxScope,
@@ -279,6 +413,8 @@ export function createSafeHttpClient(
     const timeoutMs = options.timeoutMs ?? 10_000;
     const maxResponseBytes = options.maxResponseBytes ?? 1_000_000;
     const maxRedirects = options.maxRedirects ?? 3;
+    const followRedirects = options.followRedirects ?? true;
+    const minRequestIntervalMs = options.minRequestIntervalMs ?? 0;
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       throw new SafeHttpError(
@@ -291,7 +427,9 @@ export function createSafeHttpClient(
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS ||
       !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES ||
       !Number.isSafeInteger(maxRedirects) ||
-      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS
+      maxRedirects < 0 || maxRedirects > MAX_REDIRECTS ||
+      typeof followRedirects !== 'boolean' ||
+      !Number.isSafeInteger(minRequestIntervalMs) || minRequestIntervalMs < 0 || minRequestIntervalMs > 60_000
     ) {
       throw new SafeHttpError(
         'REQUEST_FAILED',
@@ -300,12 +438,44 @@ export function createSafeHttpClient(
     }
 
     const authHeaders = normalizeAuthHeaders(options.headers);
+    const cookies = normalizeCookies(options.cookies);
+    if (cookies.length > 0 && authHeaders.cookie !== undefined) {
+      throw new SafeHttpError('INVALID_AUTH_HEADERS', 'Use either a Playwright storage-state file or a Cookie header, not both.');
+    }
+    const hasCredentials = Object.keys(authHeaders).length > 0 || cookies.length > 0;
     let currentUrl = rawUrl;
     let initialOrigin: string | undefined;
     let redirects = 0;
     const controller = new AbortController();
+    const externalAbort = (): void => {
+      const reason = options.signal?.reason;
+      controller.abort(
+        reason instanceof Error
+          ? reason
+          : new SafeHttpError('REQUEST_FAILED', 'HTTP operation was cancelled.'),
+      );
+    };
+    if (options.signal?.aborted) {
+      externalAbort();
+    } else {
+      options.signal?.addEventListener('abort', externalAbort, { once: true });
+    }
     const deadlineAt = Date.now() + timeoutMs;
     let timeoutTimer: NodeJS.Timeout | undefined;
+    let rejectAbort: (reason: Error) => void = () => undefined;
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      rejectAbort = reject;
+    });
+    const onControllerAbort = (): void => {
+      const reason = controller.signal.reason;
+      rejectAbort(
+        reason instanceof Error
+          ? reason
+          : new SafeHttpError('REQUEST_FAILED', 'HTTP operation was cancelled.'),
+      );
+    };
+    controller.signal.addEventListener('abort', onControllerAbort, { once: true });
+    if (controller.signal.aborted) onControllerAbort();
 
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timeoutTimer = setTimeout(() => {
@@ -345,6 +515,7 @@ export function createSafeHttpClient(
         const validation = await Promise.race([
           validateTarget(currentUrl, scope, resolver),
           timeoutPromise,
+          abortPromise,
         ]);
 
         // DNS resolution may finish after the deadline. Never allow a late
@@ -378,16 +549,22 @@ export function createSafeHttpClient(
 
         if (initialOrigin === undefined) {
           initialOrigin = target.url.origin;
-          if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(target.url)) {
-            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Authenticated request to a potentially state-changing URL was blocked.');
+          if (isPotentiallyStateChangingUrl(target.url)) {
+            throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Request to a potentially state-changing URL was blocked.');
           }
-          if (Object.keys(authHeaders).length > 0 && target.url.protocol !== 'https:') {
+          if (hasCredentials && target.url.protocol !== 'https:') {
             throw new SafeHttpError('AUTH_HEADERS_REQUIRE_HTTPS', 'Authentication headers may only be sent to an HTTPS target.');
           }
         }
-        const requestHeaders = target.url.protocol === 'https:' && target.url.origin === initialOrigin
-          ? authHeaders
-          : {};
+        const requestHeaders: Record<string, string> =
+          target.url.protocol === 'https:' && target.url.origin === initialOrigin
+            ? { ...authHeaders }
+            : {};
+        if (hasCredentials && target.url.origin === initialOrigin && target.url.protocol === 'https:') {
+          const cookieHeader = cookieHeaderForUrl(cookies, target.url);
+          if (cookieHeader !== undefined) requestHeaders.cookie = cookieHeader;
+        }
+        await Promise.race([reserveRequestSlot(minRequestIntervalMs, controller.signal), timeoutPromise, abortPromise]);
         const response = await Promise.race([
           transport(
             target,
@@ -412,7 +589,7 @@ export function createSafeHttpClient(
         const status = response.statusCode;
         const isRedirect = [301, 302, 303, 307, 308].includes(status);
 
-        if (!isRedirect || !response.headers.location) {
+        if (!isRedirect || !response.headers.location || !followRedirects) {
           return { ...response, redirects };
         }
 
@@ -445,8 +622,8 @@ export function createSafeHttpClient(
           );
         }
 
-        if (Object.keys(authHeaders).length > 0 && isPotentiallyStateChangingUrl(nextUrl)) {
-          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked during authenticated request.');
+        if (isPotentiallyStateChangingUrl(nextUrl)) {
+          throw new SafeHttpError('STATE_CHANGING_URL_BLOCKED', 'Redirect to a potentially state-changing URL was blocked.');
         }
 
         currentUrl = nextUrl.toString();
@@ -455,9 +632,11 @@ export function createSafeHttpClient(
     };
 
     try {
-      return await Promise.race([operation(), timeoutPromise]);
+      return await Promise.race([operation(), timeoutPromise, abortPromise]);
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      controller.signal.removeEventListener('abort', onControllerAbort);
+      options.signal?.removeEventListener('abort', externalAbort);
     }
   };
 }

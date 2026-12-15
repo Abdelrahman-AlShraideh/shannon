@@ -170,6 +170,13 @@ const authValidationActs = proxyActivities<typeof activities>({
   cancellationType: ActivityCancellationType.TRY_CANCEL,
 });
 
+const blackboxActs = proxyActivities<Pick<typeof activities, 'runBlackboxAssessmentActivity'>>({
+  startToCloseTimeout: '10 minutes',
+  heartbeatTimeout: '1 minute',
+  retry: SHORT_RETRY,
+  cancellationType: ActivityCancellationType.TRY_CANCEL,
+});
+
 // From here down, every proxied namespace mutates durable, git-checkpointed state (report
 // progress, reconciliation artifacts, finalization). They use WAIT_CANCELLATION_COMPLETED so a
 // cancelled scan lets an in-flight write finish cleanly instead of racing a mid-commit abort;
@@ -481,6 +488,7 @@ export async function pentestPipeline(input: PipelineInput): Promise<PipelineSta
     analysisClasses: [...ALL_VULN_CLASSES],
     stateContext,
     customerOutputRoute: input.customerOutputPath === undefined ? 'workspace' : 'mounted',
+    ...(input.blackboxAuthorized !== undefined && { blackboxAuthorized: input.blackboxAuthorized }),
     ...(input.configPath !== undefined && { configPath: input.configPath }),
     ...(input.pipelineTestingMode !== undefined && { pipelineTestingMode: input.pipelineTestingMode }),
     ...(input.configYAML !== undefined && { configYAML: input.configYAML }),
@@ -1428,6 +1436,20 @@ export async function pentestPipeline(input: PipelineInput): Promise<PipelineSta
     // here means only reporting remains.
     const reportAlreadyAuthored = reportIsAuthored(resumeState?.reportProgress?.stage);
     if (!allExpectedDone && !reportAlreadyAuthored) {
+      if (input.blackboxAssessment === true) {
+        if (input.blackboxAuthorized !== true) {
+          throw ApplicationFailure.nonRetryable(
+            'Blackbox assessment requires an explicit written-authorization attestation.',
+            failureType('ConfigurationError'),
+          );
+        }
+        await runOperation(
+          'blackbox-assessment',
+          'Blackbox passive assessment',
+          () => blackboxActs.runBlackboxAssessmentActivity(activityInput),
+        );
+      }
+
       // Agentic SAST overlaps the pentest by default: it starts here and is joined per class before
       // reconciliation, so preliminary analysis and reconnaissance never wait on it. Under a
       // concurrency limit it finishes first instead, so the two never compete for the model.

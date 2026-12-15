@@ -53,6 +53,32 @@ describe('Passive security header analysis', () => {
     assert.ok(findings.some(finding => finding.id === 'permissive-frame-ancestors'));
   });
 
+  it('records wildcard CORS as a low-impact observation, not a confirmed vulnerability', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': '*',
+    }, { isHttps: true });
+    const cors = findings.find(finding => finding.id === 'cors-wildcard-origin');
+    assert.equal(cors?.severity, 'low');
+    assert.match(cors?.evidence ?? '', /non-credentialed responses/);
+  });
+
+  it('does not misrepresent wildcard CORS with credentials as credential exposure', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': '*',
+      'access-control-allow-credentials': 'true',
+    }, { isHttps: true });
+    const cors = findings.find(finding => finding.id === 'cors-wildcard-origin');
+    assert.equal(cors?.severity, 'info');
+    assert.match(cors?.evidence ?? '', /Browsers reject credentialed CORS responses/);
+  });
+
+  it('records explicit null-origin CORS policies for manual review', () => {
+    const findings = analyzeSecurityHeaders({
+      'access-control-allow-origin': 'null',
+    }, { isHttps: true });
+    assert.ok(findings.some(finding => finding.id === 'cors-null-origin-allowed'));
+  });
+
   it('labels missing headers as observations rather than confirmed exploits', () => {
     const findings = analyzeSecurityHeaders({}, { isHttps: true });
     assert.ok(findings.every(finding =>
@@ -61,6 +87,17 @@ describe('Passive security header analysis', () => {
       finding.severity === 'medium'
     ));
     assert.ok(findings.every(finding => finding.recommendation.length > 0));
+  });
+
+  it('does not persist raw response header values in evidence', () => {
+    const findings = analyzeSecurityHeaders({
+      'x-content-type-options': 'Bearer private-secret',
+      'content-security-policy': "default-src 'self'; object-src private-secret",
+    }, { isHttps: true });
+    const evidence = findings.map(finding => finding.evidence).join(' ');
+
+    assert.ok(!evidence.includes('private-secret'));
+    assert.ok(evidence.includes('object-src directive was present'));
   });
 
   it('checks security attributes on session-like cookies', () => {
@@ -72,6 +109,17 @@ describe('Passive security header analysis', () => {
     assert.ok(ids.includes('session-cookie-missing-secure'));
     assert.ok(ids.includes('session-cookie-missing-httponly'));
     assert.ok(!ids.includes('session-cookie-missing-samesite'));
+  });
+
+  it('redacts session cookie names and never includes cookie values in evidence', () => {
+    const findings = analyzeSecurityHeaders({
+      'set-cookie': ['sessionId=private-cookie-value; Path=/'],
+    }, { isHttps: true });
+    const evidence = findings.map(finding => finding.evidence).join(' ');
+
+    assert.ok(!evidence.includes('sessionId'));
+    assert.ok(!evidence.includes('private-cookie-value'));
+    assert.ok(evidence.includes('[REDACTED]'));
   });
 
   it('flags SameSite=None cookies without Secure', () => {

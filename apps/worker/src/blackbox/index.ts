@@ -1,4 +1,20 @@
 export {
+  runSafeTransactionSuite,
+  type SafeTransactionAuthContext,
+  type SafeTransactionOptions,
+  type SafeTransactionScenario,
+  type SafeTransactionScenarioResult,
+  type SafeTransactionStep,
+  type SafeTransactionStepResult,
+  type SafeTransactionSuite,
+  type SafeTransactionSuiteResult,
+} from './transaction-tests.js';
+export {
+  discoverWithPlaywright,
+  type BrowserDiscoveryOptions,
+  type PlaywrightCliRunner,
+} from './browser-discovery.js';
+export {
   validateTargetUrl,
   type BlackboxScope,
   type ScopeDecision,
@@ -26,6 +42,7 @@ export {
   type SafeHttpOptions,
   type SafeHttpResponse,
   type SafeHttpTarget,
+  type SafeHttpCookie,
   type SafeHttpTransport,
   type SafeHttpTransportResponse,
   type SafeResolver,
@@ -35,6 +52,7 @@ export {
   crawlTarget,
   extractHtmlLinks,
   extractHtmlReferences,
+  extractJavaScriptReferences,
   type DiscoveredReference,
   type DiscoveredReferenceKind,
   type CrawlFailure,
@@ -59,6 +77,18 @@ export {
   type BlackboxReportFinding,
   type SarifLog,
 } from './report.js';
+
+export { probeReflectedMarkup, type InputProbeOptions } from './input-probes.js';
+export {
+  createOpenAiCompatibleSecurityAgent,
+  runBlackboxSecurityAgent,
+  type AgentCheckKind,
+  type AgentCheckPlanItem,
+  type AgentCheckTarget,
+  type BlackboxSecurityAgent,
+  type OpenAiCompatibleAgentOptions,
+  type SecurityAgentRunOptions,
+} from './security-agent.js';
 
 export {
   runBlackboxAssessment,
@@ -95,3 +125,29 @@ export {
   type ArtexTaskInput,
   type ArtexTaskResult,
 } from './artex-client.js';
+
+export {
+  createPlaywrightStorageStateForOrigin,
+  loadPlaywrightCookies,
+  parsePlaywrightLocalStorageForReplay,
+  parsePlaywrightStorageState,
+  type PlaywrightStateCookie,
+} from './playwright-storage-state.js';
+
+export {
+  loadFindingStore,
+  syncFindingStore,
+  setFindingDisposition,
+  FindingStoreError,
+  type FindingDisposition,
+  type FindingStore,
+  type FindingStoreSyncResult,
+  type StoredFinding,
+} from './findings-store.js';
+
+export {
+  analyzeParameterInventory,
+  classifyParameterName,
+  type ParameterCategory,
+  type ParameterInventoryEntry,
+} from './parameter-analysis.js';

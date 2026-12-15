@@ -3,11 +3,16 @@ name: Blackbox Safety Checks
 on:
   push:
     branches:
-      - agent/safe-http-client-hardening
+      - 'agent/**'
       - bug-bounty-mvp
   pull_request:
     paths:
       - "apps/worker/src/blackbox/**"
+      - "apps/worker/src/services/validate-authentication*"
+      - "apps/worker/src/temporal/blackbox-authorization.test.ts"
+      - "apps/worker/src/temporal/activities.ts"
+      - "apps/worker/src/temporal/workflows.ts"
+      - "apps/worker/src/temporal/shared.ts"
       - ".github/workflows/blackbox-safety.yml"
       - "apps/worker/package.json"
       - "pnpm-lock.yaml"
@@ -42,10 +47,31 @@ jobs:
         run: pnpm --filter @shannon/worker run build
 
       - name: Run blackbox unit tests
-        run: node --test apps/worker/dist/blackbox/*.test.js
+        run: node --test apps/worker/dist/blackbox/*.test.js apps/worker/dist/services/validate-authentication.test.js apps/worker/dist/temporal/blackbox-authorization.test.js
 
       - name: Smoke-test blackbox CLI help
-        run: node apps/worker/dist/blackbox/cli.js --help
+        run: |
+          help="$(node apps/worker/dist/blackbox/cli.js --help)"
+          printf '%s\\n' "$help" | grep -F -- '--discover-openapi'
+          printf '%s\\n' "$help" | grep -F -- '--browser-discovery'
+          printf '%s\\n' "$help" | grep -F -- '--ai-provider'
+          printf '%s\\n' "$help" | grep -F -- '--max-duration-ms'
+
+      - name: Smoke-test Temporal Blackbox option
+        run: |
+          help="$(pnpm temporal:worker --help)"
+          printf '%s\n' "$help"
+          printf '%s\n' "$help" | grep -F -- '--blackbox'
+          printf '%s\n' "$help" | grep -F -- '--confirm-authorized'
+
+      - name: Require authorization confirmation for Temporal Blackbox
+        shell: bash
+        run: |
+          if node apps/worker/dist/temporal/worker.js https://example.com /tmp --task-queue blackbox-safety-test --blackbox 2>blackbox-auth-error.txt; then
+            echo "Blackbox unexpectedly started without authorization confirmation"
+            exit 1
+          fi
+          grep -F -- '--blackbox requires --confirm-authorized' blackbox-auth-error.txt
 
       - name: Type-check worker
         run: pnpm --filter @shannon/worker run check

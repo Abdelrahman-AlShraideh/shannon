@@ -14,10 +14,16 @@ import {
 } from './report.js';
 import { safeHttpRequest } from './safe-http-client.js';
 import type { AiTriageProvider, AiTriageResult } from './ai-triage.js';
+import { probeReflectedMarkup } from './input-probes.js';
+import { runBlackboxSecurityAgent, type BlackboxSecurityAgent } from './security-agent.js';
 
 export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
   readonly aiTriageProvider?: AiTriageProvider;
+  readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
+  readonly browserCrawl?: CrawlResult;
+  readonly probeReflections?: boolean;
+  readonly agent?: BlackboxSecurityAgent;
 }
 
 export interface BlackboxAssessmentResult {
@@ -44,15 +50,43 @@ export async function runBlackboxAssessment(
     ...(options.maxPages !== undefined && { maxPages: options.maxPages }),
     ...(options.maxDepth !== undefined && { maxDepth: options.maxDepth }),
     ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
+    ...(options.maxDurationMs !== undefined && { maxDurationMs: options.maxDurationMs }),
     ...(options.maxResponseBytes !== undefined && {
       maxResponseBytes: options.maxResponseBytes,
     }),
+    ...(options.signal !== undefined && { signal: options.signal }),
     ...(options.probeOptions !== undefined && { probeOptions: options.probeOptions }),
     ...(options.discoverSitemaps !== undefined && { discoverSitemaps: options.discoverSitemaps }),
+    ...(options.discoverScripts !== undefined && { discoverScripts: options.discoverScripts }),
+    ...(options.discoverOpenApi !== undefined && { discoverOpenApi: options.discoverOpenApi }),
     ...(options.headers !== undefined && { headers: options.headers }),
+    ...(options.cookies !== undefined && { cookies: options.cookies }),
   };
 
-  const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
+  const httpCrawl = await crawlTarget(startUrl, scope, crawlOptions, request);
+  let crawl = options.browserCrawl === undefined
+    ? httpCrawl
+    : mergeCrawlResults(httpCrawl, options.browserCrawl);
+  if (options.agent) {
+    crawl = await runBlackboxSecurityAgent(crawl, scope, options.agent, {
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
+      minRequestIntervalMs: Math.max(1000, options.minRequestIntervalMs ?? 0),
+      maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
+      ...(options.signal !== undefined && { signal: options.signal }),
+      ...(options.headers !== undefined && { headers: options.headers }),
+      ...(options.cookies !== undefined && { cookies: options.cookies }),
+    }, request);
+  }
+  if (options.probeReflections) {
+    crawl = await probeReflectedMarkup(crawl, scope, {
+      ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }),
+      ...(options.minRequestIntervalMs !== undefined && { minRequestIntervalMs: options.minRequestIntervalMs }),
+      maxResponseBytes: Math.min(options.maxResponseBytes ?? 1_000_000, 256_000),
+      ...(options.signal !== undefined && { signal: options.signal }),
+      ...(options.headers !== undefined && { headers: options.headers }),
+      ...(options.cookies !== undefined && { cookies: options.cookies }),
+    }, request);
+  }
   let aiTriage: AiTriageResult | undefined;
   let aiTriageError: string | undefined;
 
@@ -60,9 +94,7 @@ export async function runBlackboxAssessment(
     try {
       aiTriage = await options.aiTriageProvider.analyze(crawl);
     } catch (error) {
-      aiTriageError = error instanceof Error
-        ? error.message
-        : 'AI triage failed with an unknown error.';
+      aiTriageError = 'AI triage failed. Provider details are omitted to avoid exposing credentials or target-controlled data.';
     }
   }
 
@@ -71,6 +103,7 @@ export async function runBlackboxAssessment(
     options.generatedAt,
     aiTriage,
     aiTriageError,
+    options.localStorageInventory,
   );
 
   return {
@@ -80,5 +113,42 @@ export async function runBlackboxAssessment(
     sarif: renderSarifReport(report),
     ...(aiTriage !== undefined && { aiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
+  };
+}
+
+function mergeCrawlResults(httpCrawl: CrawlResult, browserCrawl: CrawlResult): CrawlResult {
+  const pages = new Map(httpCrawl.pages.map(page => [page.url, page]));
+  for (const browserPage of browserCrawl.pages) {
+    const current = pages.get(browserPage.url);
+    if (!current) {
+      pages.set(browserPage.url, browserPage);
+      continue;
+    }
+    const references = new Map(
+      [...current.references, ...browserPage.references].map(reference => [
+        `${reference.kind}\u0000${reference.method ?? ''}\u0000${reference.url}`,
+        reference,
+      ]),
+    );
+    pages.set(browserPage.url, {
+      ...current,
+      links: [...new Set([...current.links, ...browserPage.links])],
+      references: [...references.values()],
+    });
+  }
+
+  const failures = new Map(
+    [...httpCrawl.failures, ...browserCrawl.failures].map(failure => [
+      `${failure.url}\u0000${failure.code}`,
+      failure,
+    ]),
+  );
+  return {
+    startUrl: httpCrawl.startUrl,
+    pages: [...pages.values()],
+    failures: [...failures.values()],
+    discoveredUrls: [...new Set([...httpCrawl.discoveredUrls, ...browserCrawl.discoveredUrls])],
+    sitemapUrls: httpCrawl.sitemapUrls,
+    robotsDisallowedPaths: httpCrawl.robotsDisallowedPaths,
   };
 }

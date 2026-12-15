@@ -372,11 +372,11 @@ Stay connected:
 
 ## Experimental Blackbox CLI (Fork)
 
-This fork includes a standalone, experimental blackbox assessment CLI under `pnpm blackbox`. It is separate from Shannon's source-assisted Temporal pentest workflow.
+This fork includes a standalone experimental Blackbox assessment CLI under `pnpm blackbox` and an opt-in `--blackbox` activity inside Shannon's existing Temporal pentest workflow.
 
-The current module provides explicit host/port/path scope enforcement, public-DNS validation, IP-pinned HTTP(S) requests, redirect revalidation, bounded crawling, passive security observations, JSON/Markdown/SARIF reports, optional metadata-only AI triage, and an explicitly acknowledged ARTEX coverage-task handoff.
+The module provides explicit host/port/path scope enforcement, public-DNS validation, IP-pinned HTTP(S) requests, redirect revalidation, bounded crawling, passive security and CORS observations, static SPA/API reference discovery, bounded same-origin Playwright browser discovery in the standalone CLI and Temporal runs, opt-in OpenAPI JSON inventory, read-only transaction scenarios, automatic owner-test-record discovery, and designated-account authorization comparisons, categorized parameter inventory, JSON/Markdown/SARIF reports, optional AI triage through an OpenAI-compatible API or the user's locally signed-in Codex CLI, and an explicitly acknowledged ARTEX coverage-task handoff. It also keeps a local persistent findings store with analyst-controlled dispositions across repeat scans. With opt-in browser discovery, it loads only applicable target-host cookies and exact-origin localStorage into a private temporary browser state; values are never included in reports. Configured allowed/excluded paths are enforced by the browser request guard.
 
-It is **not yet a full autonomous vulnerability verifier**: browser-based login/session handling, JavaScript execution and SPA discovery, parameter mutation, local exploit verification, durable job orchestration, and production ARTEX end-to-end validation remain incomplete. AI output is always an unverified hypothesis.
+It is **not yet a full autonomous vulnerability verifier**: parameter categories are passive heuristics, not tests; active parameter mutation and local exploit verification remain incomplete; live ARTEX end-to-end validation has not been performed. Durable runs are available through Shannon's Temporal workflow; the standalone CLI is synchronous. AI output is always an unverified hypothesis.
 
 See [Blackbox Agent documentation](docs/blackbox-agent.md) for setup, scope configuration, safety limits, and usage. Only scan assets covered by explicit written authorization.
 

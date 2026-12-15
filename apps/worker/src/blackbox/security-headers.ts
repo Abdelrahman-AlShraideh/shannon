@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { sanitizeParameterName } from './parameter-analysis.js';
 
 export type HeaderFindingSeverity = 'info' | 'low' | 'medium' | 'high';
 
@@ -35,6 +36,28 @@ export function analyzeSecurityHeaders(
   const referrerPolicy = headerValue(headers, 'referrer-policy');
   const permissionsPolicy = headerValue(headers, 'permissions-policy');
   const hsts = headerValue(headers, 'strict-transport-security');
+  const corsOrigin = headerValue(headers, 'access-control-allow-origin').trim();
+  const corsCredentials = headerValue(headers, 'access-control-allow-credentials').trim().toLowerCase() === 'true';
+
+  if (corsOrigin === '*') {
+    findings.push({
+      id: 'cors-wildcard-origin',
+      title: 'CORS allows requests from any origin',
+      severity: corsCredentials ? 'info' : 'low',
+      evidence: corsCredentials
+        ? 'Access-Control-Allow-Origin is * and Access-Control-Allow-Credentials is true. Browsers reject credentialed CORS responses with a wildcard origin, so this combination is not proof of credential exposure.'
+        : 'Access-Control-Allow-Origin is set to *; this permits browser access to non-credentialed responses from arbitrary origins.',
+      recommendation: 'If the response contains non-public data, allow only explicitly trusted origins and verify the policy with a browser-based test.',
+    });
+  } else if (corsOrigin.toLowerCase() === 'null') {
+    findings.push({
+      id: 'cors-null-origin-allowed',
+      title: 'CORS explicitly allows the null origin',
+      severity: 'low',
+      evidence: 'Access-Control-Allow-Origin is set to null. Sandboxed documents and some local contexts can serialize their origin as null.',
+      recommendation: 'Avoid allowing the null origin unless a documented integration requires it; validate the behavior with the intended browser clients.',
+    });
+  }
 
   if (options.isHttps && !hsts) {
     findings.push({
@@ -96,7 +119,7 @@ export function analyzeSecurityHeaders(
         title: 'CSP does not explicitly disable object content',
         severity: 'low',
         evidence: directives.has('object-src')
-          ? `object-src is set to: ${(directives.get('object-src') ?? []).join(' ')}`
+          ? 'An object-src directive was present but did not explicitly disable object content.'
           : 'No object-src directive was present.',
         recommendation: "Set object-src 'none' unless legacy object content is required.",
       });
@@ -119,7 +142,7 @@ export function analyzeSecurityHeaders(
       title: 'X-Content-Type-Options is missing or not set to nosniff',
       severity: 'low',
       evidence: xContentType
-        ? `Observed value: ${xContentType}`
+        ? 'X-Content-Type-Options was present but was not set to nosniff.'
         : 'No X-Content-Type-Options response header was present.',
       recommendation: 'Set X-Content-Type-Options: nosniff.',
     });
@@ -161,7 +184,7 @@ export function analyzeSecurityHeaders(
     if (!name || !/(session|sess|auth|token|jwt|sid)/iu.test(name)) return [];
     const normalizedAttributes = attributes.map(attribute => attribute.trim().toLowerCase());
     return [{
-      name,
+      name: sanitizeParameterName(name),
       secure: normalizedAttributes.includes('secure'),
       httpOnly: normalizedAttributes.includes('httponly'),
       sameSite: normalizedAttributes.some(attribute => attribute.startsWith('samesite=')),

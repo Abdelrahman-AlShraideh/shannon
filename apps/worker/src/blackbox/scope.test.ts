@@ -48,6 +48,48 @@ describe('Blackbox Scope Validation', () => {
     });
   });
 
+  it('enforces explicit allowed path prefixes, including encoded variants', () => {
+    const pathScoped: BlackboxScope = {
+      ...scope,
+      allowedPaths: ['/api/v1/status-lists'],
+    };
+    assert.equal(validateTargetUrl('https://example.com/api/v1/status-lists', pathScoped).allowed, true);
+    assert.equal(validateTargetUrl('https://example.com/api/v1/status-lists/metadata', pathScoped).allowed, true);
+    assert.deepEqual(validateTargetUrl('https://example.com/api/v1/users', pathScoped), {
+      allowed: false,
+      code: 'PATH_NOT_ALLOWED',
+    });
+    assert.deepEqual(validateTargetUrl('https://example.com/api/v1%2Fusers', pathScoped), {
+      allowed: false,
+      code: 'PATH_NOT_ALLOWED',
+    });
+  });
+
+  it('bounds scope policy collections and path sizes', () => {
+    const oversizedHosts: BlackboxScope = {
+      ...scope,
+      allowedHosts: Array.from({ length: 101 }, () => 'example.com'),
+    };
+    const oversizedPaths: BlackboxScope = {
+      ...scope,
+      excludedPaths: ['/'.concat('x'.repeat(4096))],
+    };
+
+    assert.deepEqual(validateTargetUrl('https://example.com/', oversizedHosts), {
+      allowed: false,
+      code: 'INVALID_POLICY',
+    });
+    assert.deepEqual(validateTargetUrl('https://example.com/', oversizedPaths), {
+      allowed: false,
+      code: 'INVALID_POLICY',
+    });
+  });
+
+  it('rejects excessively long target URLs before parsing', () => {
+    const result = validateTargetUrl(`https://example.com/${'a'.repeat(8192)}`, scope);
+    assert.deepEqual(result, { allowed: false, code: 'INVALID_URL' });
+  });
+
   it('rejects wildcard hosts in policy', () => {
     const invalidScope = {
       ...scope,

@@ -1,4 +1,6 @@
 import type { CrawlResult } from './crawler.js';
+import { looksSecretShaped } from '../audit/safe-fields.js';
+import { sanitizeParameterName } from './parameter-analysis.js';
 
 export type AiHypothesisSeverity = 'low' | 'medium' | 'high';
 export type AiHypothesisConfidence = 'low' | 'medium' | 'high';
@@ -57,30 +59,63 @@ function isChoice(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function sanitizeModelText(value: string, maxLength: number): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
+    .replace(/(bearer\s+)[^\s,;]+/giu, '$1[REDACTED]')
+    .replace(/((?:token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|credential|csrf|xsrf)\s*[:=]\s*)[^\s,;]+/giu, '$1[REDACTED]')
+    .replace(/https?:\/\/[^\s"'<>]+/giu, rawUrl => {
+      const trailing = /[),.;]+$/u.exec(rawUrl)?.[0] ?? '';
+      const candidate = trailing ? rawUrl.slice(0, -trailing.length) : rawUrl;
+      return redactUrl(candidate) + trailing;
+    })
+    .slice(0, maxLength);
+}
+
 const SENSITIVE_PATH_MARKERS = new Set([
   'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
   'magic-link', 'verify', 'verification', 'token', 'access-token',
   'refresh-token', 'session-token',
 ]);
 
+function sanitizeContentType(rawContentType: string): string {
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : '[REDACTED]';
+}
+
 function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
-    for (const key of [...url.searchParams.keys()]) {
-      if (/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu.test(key)) {
-        url.searchParams.set(key, '[REDACTED]');
+    url.username = '';
+    url.password = '';
+    url.hash = '';
+    const queryEntries = [...url.searchParams.entries()];
+    if (queryEntries.length > 0) {
+      url.search = '';
+      for (const [key] of queryEntries) {
+        url.searchParams.append(
+          sanitizeParameterName(key),
+          '[REDACTED]',
+        );
       }
     }
     const segments = url.pathname.split('/');
     for (let index = 1; index < segments.length; index++) {
-      if (SENSITIVE_PATH_MARKERS.has((segments[index - 1] ?? '').toLowerCase())) {
+      const previous = decodeURIComponent(segments[index - 1] ?? '').toLowerCase();
+      const current = decodeURIComponent(segments[index] ?? '');
+      if (
+        SENSITIVE_PATH_MARKERS.has(previous) ||
+        looksSecretShaped(current)
+      ) {
         segments[index] = '[REDACTED]';
       }
     }
     url.pathname = segments.join('/');
     return url.toString();
   } catch {
-    return rawUrl;
+    return '[REDACTED_URL]';
   }
 }
 
@@ -149,13 +184,13 @@ function parseHypotheses(
 
     return {
       id: `ai-hypothesis-${index + 1}`,
-      title,
+      title: sanitizeModelText(title, 180),
       category: category as AiHypothesisCategory,
       severity: severity as AiHypothesisSeverity,
       confidence: confidence as AiHypothesisConfidence,
-      rationale,
-      evidenceUrls: evidenceUrls as string[],
-      safeVerification,
+      rationale: sanitizeModelText(rationale, 1200),
+      evidenceUrls: (evidenceUrls as string[]).map(redactUrl),
+      safeVerification: sanitizeModelText(safeVerification, 1200),
       status: 'hypothesis',
     };
   });
@@ -215,11 +250,14 @@ export function createOpenAiCompatibleTriage(
         pages: crawl.pages.map(page => ({
           url: redactUrl(page.url),
           statusCode: page.statusCode,
-          contentType: page.contentType,
+          contentType: sanitizeContentType(page.contentType),
           navigationLinks: page.links.map(redactUrl),
           references: page.references.map(reference => ({
             ...reference,
             url: redactUrl(reference.url),
+            ...(reference.parameters !== undefined && {
+              parameters: reference.parameters.map(sanitizeParameterName),
+            }),
           })),
           observations: page.headerFindings.map(finding => ({
             id: finding.id,

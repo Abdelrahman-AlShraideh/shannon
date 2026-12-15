@@ -73,6 +73,7 @@ import {
   restoreGitCheckpoint,
   runAuthExploitAgent,
   runAuthenticationValidation,
+  runBlackboxAssessmentActivity,
   runAuthVulnAgent,
   runAuthzExploitAgent,
   runAuthzVulnAgent,
@@ -151,6 +152,7 @@ export const PENTEST_ACTIVITY_NAMES = Object.freeze([
   'runPreflightValidation',
   'runCyberAccessVerification',
   'runAuthenticationValidation',
+  'runBlackboxAssessmentActivity',
   'initDeliverableGit',
   'syncPlaywrightStealthConfig',
   'syncCodePathDenyRules',
@@ -192,6 +194,7 @@ export const pentestActivities = Object.freeze({
   runPreflightValidation,
   runCyberAccessVerification,
   runAuthenticationValidation,
+  runBlackboxAssessmentActivity,
   initDeliverableGit,
   syncPlaywrightStealthConfig,
   syncCodePathDenyRules,
@@ -253,6 +256,8 @@ interface CliArgs {
   pipelineTestingMode: boolean;
   authOnly: boolean;
   validateModel: boolean;
+  blackboxAssessment: boolean;
+  confirmAuthorized: boolean;
   resumeFromWorkspace?: string;
 }
 
@@ -269,7 +274,9 @@ function showUsage(): void {
   console.log('  --output <path>        Stable mounted path for final customer report copies');
   console.log('  --pipeline-testing     Use minimal prompts for fast testing');
   console.log('  --validate-auth        Validate authentication only, then stop');
-  console.log('  --validate-model       Validate the AI model only, then stop\n');
+  console.log('  --validate-model       Validate the AI model only, then stop');
+  console.log('  --blackbox             Run scoped passive Blackbox discovery after browser authentication');
+  console.log('  --confirm-authorized   Confirm written authorization for the Blackbox target\n');
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -287,6 +294,8 @@ function parseCliArgs(argv: string[]): CliArgs {
   let pipelineTestingMode = false;
   let authOnly = false;
   let validateModel = false;
+  let blackboxAssessment = false;
+  let confirmAuthorized = false;
   let resumeFromWorkspace: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -327,6 +336,10 @@ function parseCliArgs(argv: string[]): CliArgs {
       authOnly = true;
     } else if (arg === '--validate-model') {
       validateModel = true;
+    } else if (arg === '--blackbox') {
+      blackboxAssessment = true;
+    } else if (arg === '--confirm-authorized') {
+      confirmAuthorized = true;
     } else if (arg && !arg.startsWith('-')) {
       if (!webUrl) {
         webUrl = arg;
@@ -339,6 +352,20 @@ function parseCliArgs(argv: string[]): CliArgs {
   if (!webUrl || !repoPath) {
     console.error('Error: webUrl and repoPath are required');
     showUsage();
+    process.exit(1);
+  }
+
+  if (blackboxAssessment && !confirmAuthorized) {
+    console.error('Error: --blackbox requires --confirm-authorized to attest that the target is covered by written permission.');
+    process.exit(1);
+  }
+
+  if (authOnly && blackboxAssessment) {
+    console.error('Error: --blackbox cannot be combined with --validate-auth.');
+    process.exit(1);
+  }
+  if (validateModel && blackboxAssessment) {
+    console.error('Error: --blackbox cannot be combined with --validate-model.');
     process.exit(1);
   }
 
@@ -356,6 +383,8 @@ function parseCliArgs(argv: string[]): CliArgs {
     pipelineTestingMode,
     authOnly,
     validateModel,
+    blackboxAssessment,
+    confirmAuthorized,
     ...(configPath && { configPath }),
     ...(customerOutputPath && { customerOutputPath }),
     ...(resumeFromWorkspace && { resumeFromWorkspace }),
@@ -618,6 +647,8 @@ function buildPipelineInput(
     ...(orchestration.exploit !== undefined && { exploit: orchestration.exploit }),
     ...(args.authOnly && { authOnly: true }),
     ...(args.validateModel && { validateModel: true }),
+    ...(args.blackboxAssessment && { blackboxAssessment: true }),
+    ...(args.blackboxAssessment && { blackboxAuthorized: args.confirmAuthorized }),
   };
 }
 

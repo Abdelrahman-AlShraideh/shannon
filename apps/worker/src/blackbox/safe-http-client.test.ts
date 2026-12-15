@@ -285,13 +285,68 @@ describe('Node HTTP Transport', () => {
 
 
 describe('Safe HTTP Client', () => {
+  it('cancels pending DNS validation without waiting for the request timeout', async () => {
+    const controller = new AbortController();
+    let markLookupStarted: (() => void) | undefined;
+    const lookupStarted = new Promise<void>(resolve => {
+      markLookupStarted = resolve;
+    });
+    const client = createSafeHttpClient(async () => response(), async () => {
+      markLookupStarted?.();
+      return new Promise<Array<{ address: string; family: number }>>(() => undefined);
+    });
+
+    const pending = client('https://example.com/', scope, {
+      timeoutMs: 5_000,
+      signal: controller.signal,
+    });
+    await lookupStarted;
+    controller.abort(new Error('cancelled during DNS'));
+
+    await assert.rejects(pending, /cancelled during DNS/);
+  });
+
+  it('propagates caller cancellation into an in-flight HTTP transport', async () => {
+    const controller = new AbortController();
+    let markStarted: (() => void) | undefined;
+    const started = new Promise<void>(resolve => {
+      markStarted = resolve;
+    });
+    const client = createSafeHttpClient((_target, _method, _timeout, _maxBytes, signal) =>
+      new Promise((_resolve, reject) => {
+        markStarted?.();
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }), resolver);
+
+    const pending = client('https://example.com/', scope, {
+      signal: controller.signal,
+    });
+    await started;
+    controller.abort(new Error('test cancellation'));
+    await assert.rejects(pending, /test cancellation/);
+  });
+
+  it('spaces concurrent requests to respect a configured minimum interval', async () => {
+    const starts: number[] = [];
+    const client = createSafeHttpClient(async () => {
+      starts.push(Date.now());
+      return response();
+    }, resolver);
+    await Promise.all([
+      client('https://example.com/one', scope, { minRequestIntervalMs: 30 }),
+      client('https://example.com/two', scope, { minRequestIntervalMs: 30 }),
+    ]);
+    assert.equal(starts.length, 2);
+    assert.ok((starts[1] ?? 0) - (starts[0] ?? 0) >= 25);
+  });
+
   it('forwards auth headers only to the original HTTPS origin', async () => {
     const observed: Array<{ url: string; headers: Readonly<Record<string, string>> | undefined }> = [];
     const transport: SafeHttpTransport = async (target, _method, _timeout, _maxBytes, _signal, headers) => {
       observed.push({ url: target.url.toString(), headers });
       if (observed.length === 1) {
         return {
-          ...response(302, '', { location: 'https://other.example/next' }),
+          ...response(302, '', { location: 'https://other.example.com/next' }),
           url: target.url.toString(),
         };
       }
@@ -300,14 +355,20 @@ describe('Safe HTTP Client', () => {
     const client = createSafeHttpClient(transport, resolver);
     const multiHostScope: BlackboxScope = {
       ...scope,
-      allowedHosts: ['example.com', 'other.example'],
+      allowedHosts: ['example.com', 'other.example.com'],
     };
 
     await client('https://example.com/', multiHostScope, {
-      headers: { Authorization: 'Bearer test-token' },
+      headers: {
+        Authorization: 'Bearer test-token',
+        'User-Agent': 'HackerOne/researcher-handle',
+        'X-HackerOne': 'researcher-handle',
+      },
     });
 
     assert.equal(observed[0]?.headers?.authorization, 'Bearer test-token');
+    assert.equal(observed[0]?.headers?.['user-agent'], 'HackerOne/researcher-handle');
+    assert.equal(observed[0]?.headers?.['x-hackerone'], 'researcher-handle');
     assert.deepEqual(observed[1]?.headers, {});
   });
 
@@ -345,23 +406,66 @@ describe('Safe HTTP Client', () => {
     );
   });
 
-  it('blocks state-changing starting URLs when auth headers are configured', async () => {
+  it('blocks state-changing starting URLs with and without authentication', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let called = false;
     const client = createSafeHttpClient(async () => {
       called = true;
       return response();
     }, resolver);
 
-    await assert.rejects(
-      client('https://example.com/logout', scope, {
-        headers: { authorization: 'Bearer test-token' },
-      }),
-      { code: 'STATE_CHANGING_URL_BLOCKED' },
-    );
+    let deeplyEncodedPath = '/logout';
+    for (let depth = 0; depth < 5; depth++) {
+      deeplyEncodedPath = encodeURIComponent(deeplyEncodedPath);
+    }
+    let deeplyEncodedAction = 'delete';
+    for (let depth = 0; depth < 4; depth++) {
+      deeplyEncodedAction = encodeURIComponent(deeplyEncodedAction);
+    }
+    for (const url of [
+      'https://example.com/logout',
+      'https://example.com/logout.php',
+      'https://example.com/delete-account',
+      'https://example.com/payment-history',
+      'https://example.com/%256cogout',
+      'https://example.com/foo%2F..%2Flogout',
+      'https://example.com/?action=%256c%6fgout',
+      `https://example.com/${deeplyEncodedPath}`,
+      `https://example.com/?action=${deeplyEncodedAction}`,
+    ]) {
+      await assert.rejects(
+        client(url, unfilteredScope, {
+          headers: { authorization: 'Bearer test-token' },
+        }),
+        error => {
+          if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+          return error.code === 'STATE_CHANGING_URL_BLOCKED' || error.code === 'SCOPE_REJECTED';
+        },
+      );
+    }
     assert.equal(called, false);
   });
 
-  it('blocks redirects to state-changing URLs during authenticated requests', async () => {
+  it('returns redirect metadata without contacting the redirect destination when configured', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: 'https://redirect.example.invalid/path' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+    const result = await client('https://example.com/', scope, {
+      followRedirects: false,
+      maxRedirects: 0,
+    });
+    assert.equal(result.statusCode, 302);
+    assert.equal(result.headers.location, 'https://redirect.example.invalid/path');
+    assert.equal(calls, 1);
+  });
+
+  it('blocks unauthenticated requests and redirects to state-changing URLs', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let calls = 0;
     const client = createSafeHttpClient(async target => {
       calls++;
@@ -372,12 +476,155 @@ describe('Safe HTTP Client', () => {
     }, resolver);
 
     await assert.rejects(
-      client('https://example.com/', scope, {
+      client('https://example.com/', unfilteredScope),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 1);
+  });
+
+  it('blocks redirects to state-changing URLs during authenticated requests', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: '/logout' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', unfilteredScope, {
         headers: { cookie: 'session=test' },
       }),
       { code: 'STATE_CHANGING_URL_BLOCKED' },
     );
     assert.equal(calls, 1);
+  });
+
+  it('replays only unexpired cookies matching the HTTPS origin and request path', async () => {
+    const captured: Array<{ url: string; cookie: string | undefined }> = [];
+    const redirectingClient = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      captured.push({ url: target.url.toString(), cookie: headers?.cookie });
+      if (captured.length === 1) {
+        return { ...response(302, '', { location: '/accounting' }), url: target.url.toString() };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    }, resolver);
+
+    await redirectingClient('https://example.com/account/start', scope, {
+      cookies: [
+        { name: 'path', value: 'account', domain: 'example.com', path: '/account', expires: -1, secure: true },
+        { name: 'domain', value: 'wide', domain: '.example.com', path: '/', expires: -1, secure: true },
+        { name: 'expired', value: 'old', domain: 'example.com', path: '/', expires: 1, secure: true },
+      ],
+    });
+
+    assert.equal(captured[0]?.cookie, 'path=account; domain=wide');
+    assert.equal(captured[1]?.cookie, 'domain=wide');
+  });
+
+  it('rejects cookie replay over HTTP and blocks state-changing authenticated URLs', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
+    let calls = 0;
+    const client = createSafeHttpClient(async () => {
+      calls++;
+      return response();
+    }, resolver);
+    const cookies = [{
+      name: 'session',
+      value: 'test-session',
+      domain: 'example.com',
+      path: '/',
+      expires: -1,
+      secure: true,
+    }];
+
+    await assert.rejects(
+      client('http://example.com/', scope, { cookies }),
+      { code: 'AUTH_HEADERS_REQUIRE_HTTPS' },
+    );
+    await assert.rejects(
+      client('https://example.com/logout', unfilteredScope, { cookies }),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 0);
+  });
+
+  it('does not forward Playwright cookies to a different origin after redirect', async () => {
+    const observed: Array<{ url: string; cookie: string | undefined }> = [];
+    const multiHostScope: BlackboxScope = {
+      ...scope,
+      allowedHosts: ['example.com', 'other.example.com'],
+    };
+    const client = createSafeHttpClient(async (target, _method, _timeout, _maxBytes, _signal, headers) => {
+      observed.push({ url: target.url.toString(), cookie: headers?.cookie });
+      if (observed.length === 1) {
+        return { ...response(302, '', { location: 'https://other.example.com/next' }), url: target.url.toString() };
+      }
+      return { ...response(200, 'OK'), url: target.url.toString() };
+    }, resolver);
+
+    await client('https://example.com/', multiHostScope, {
+      cookies: [{
+        name: 'session',
+        value: 'test-session',
+        domain: '.example.com',
+        path: '/',
+        expires: -1,
+        secure: true,
+      }],
+    });
+
+    assert.equal(observed[0]?.cookie, 'session=test-session');
+    assert.equal(observed[1]?.cookie, undefined);
+  });
+
+  it('rejects malformed and oversized Playwright cookie headers', async () => {
+    const client = createSafeHttpClient(async () => response(), resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope, {
+        cookies: [{
+          name: 'bad;name',
+          value: 'value',
+          domain: 'example.com',
+          path: '/',
+          expires: -1,
+          secure: true,
+        }],
+      }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
+
+    for (const invalidValue of ['value,with,comma', 'value"with-quote', 'value\\with-backslash', 'unicode-☃']) {
+      await assert.rejects(
+        client('https://example.com/', scope, {
+          cookies: [{
+            name: 'session',
+            value: invalidValue,
+            domain: 'example.com',
+            path: '/',
+            expires: -1,
+            secure: true,
+          }],
+        }),
+        { code: 'INVALID_AUTH_HEADERS' },
+      );
+    }
+
+    const largeCookies = Array.from({ length: 3 }, (_, index) => ({
+      name: `session${index}`,
+      value: 'x'.repeat(4096),
+      domain: 'example.com',
+      path: '/',
+      expires: -1,
+      secure: true,
+    }));
+    await assert.rejects(
+      client('https://example.com/', scope, { cookies: largeCookies }),
+      { code: 'INVALID_AUTH_HEADERS' },
+    );
   });
 
   it('rejects unsupported HTTP methods', async () => {

@@ -38,6 +38,43 @@ describe('Blackbox assessment orchestration', () => {
     assert.equal(result.sarif.version, '2.1.0');
   });
 
+  it('merges browser-discovered pages and references into the final report', async () => {
+    const request: SafeRequest = async url => ({
+      url,
+      statusCode: 200,
+      headers: { 'content-type': 'text/html' },
+      body: Buffer.from('<html></html>'),
+      redirects: 0,
+    });
+    const browserCrawl = {
+      startUrl: 'https://example.com/',
+      pages: [{
+        url: 'https://example.com/app',
+        statusCode: 200,
+        depth: 1,
+        contentType: 'text/html',
+        links: ['https://example.com/app/settings'],
+        references: [{ url: 'https://example.com/api/me', kind: 'api-reference' as const }],
+        headerFindings: [],
+      }],
+      failures: [],
+      discoveredUrls: ['https://example.com/app', 'https://example.com/api/me'],
+      sitemapUrls: [],
+      robotsDisallowedPaths: [],
+    };
+
+    const result = await runBlackboxAssessment(
+      'https://example.com/',
+      { allowedHosts: ['example.com'], allowedPorts: [443] },
+      { browserCrawl },
+      request,
+    );
+
+    assert.equal(result.report.summary.pagesVisited, 2);
+    assert.ok(result.report.pages.some(page => page.url === 'https://example.com/app'));
+    assert.ok(result.report.pages.some(page => page.references.some(reference => reference.url === 'https://example.com/api/me')));
+  });
+
   it('includes optional AI hypotheses without promoting them to confirmed findings', async () => {
     const request: SafeRequest = async url => ({
       url,
@@ -91,7 +128,7 @@ describe('Blackbox assessment orchestration', () => {
       {
         aiTriageProvider: {
           analyze: async () => {
-            throw new Error('provider unavailable');
+            throw new Error('provider unavailable: Authorization: Bearer private-secret');
           },
         },
       },
@@ -99,7 +136,8 @@ describe('Blackbox assessment orchestration', () => {
     );
 
     assert.equal(result.report.summary.pagesVisited, 1);
-    assert.equal(result.aiTriageError, 'provider unavailable');
+    assert.match(result.aiTriageError ?? '', /Provider details are omitted/);
+    assert.ok(!JSON.stringify(result.report).includes('private-secret'));
     assert.match(result.markdown, /AI triage failed/);
   });
 });
