@@ -39,11 +39,7 @@ export interface FindingStoreSyncResult {
 
 const MAX_STORE_BYTES = 10 * 1024 * 1024;
 const MAX_FINDINGS = 50_000;
-const SENSITIVE_PATH_MARKERS = new Set([
-  'reset', 'reset-password', 'password-reset', 'invite', 'invitation',
-  'magic-link', 'verify', 'verification', 'token', 'access-token',
-  'refresh-token', 'session-token',
-]);
+
 const DISPOSITIONS = new Set<FindingDisposition>([
   'observed', 'needs-review', 'confirmed', 'false-positive', 'accepted-risk',
 ]);
