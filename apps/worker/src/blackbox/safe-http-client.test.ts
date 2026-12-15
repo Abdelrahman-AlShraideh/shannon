@@ -352,11 +352,11 @@ describe('Safe HTTP Client', () => {
       return response();
     }, resolver);
 
-    const deeplyEncodedPath = Array.from({ length: 5 }).reduce(
+    const deeplyEncodedPath = Array.from({ length: 5 }).reduce<string>(
       value => encodeURIComponent(value),
       '/logout',
     );
-    const deeplyEncodedAction = Array.from({ length: 4 }).reduce(
+    const deeplyEncodedAction = Array.from({ length: 4 }).reduce<string>(
       value => encodeURIComponent(value),
       'delete',
     );
