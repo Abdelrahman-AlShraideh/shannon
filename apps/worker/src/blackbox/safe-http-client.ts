@@ -246,7 +246,7 @@ const requestOnce: SafeHttpTransport = (
 export const safeNodeHttpTransport = requestOnce;
 
 function isPotentiallyStateChangingUrl(url: URL): boolean {
-  const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;]|$)/iu;
+  const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;_-]|$)/iu;
   let pathname = url.pathname;
   let pathDecodingComplete = false;
   for (let depth = 0; depth < 4; depth++) {
