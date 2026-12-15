@@ -1436,6 +1436,12 @@ export async function pentestPipeline(input: PipelineInput): Promise<PipelineSta
     const reportAlreadyAuthored = reportIsAuthored(resumeState?.reportProgress?.stage);
     if (!allExpectedDone && !reportAlreadyAuthored) {
       if (input.blackboxAssessment === true) {
+        if (input.blackboxAuthorized !== true) {
+          throw ApplicationFailure.nonRetryable(
+            'Blackbox assessment requires an explicit written-authorization attestation.',
+            failureType('ConfigurationError'),
+          );
+        }
         await runOperation(
           'blackbox-assessment',
           'Blackbox passive assessment',
