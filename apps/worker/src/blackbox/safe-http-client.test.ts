@@ -385,6 +385,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('blocks unauthenticated requests and redirects to state-changing URLs', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let calls = 0;
     const client = createSafeHttpClient(async target => {
       calls++;
