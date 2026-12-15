@@ -78,7 +78,7 @@ describe('Playwright storage-state cookie parsing', () => {
   it('builds browser state containing only matching, unexpired target-origin cookies and storage', () => {
     const state = createPlaywrightStorageStateForOrigin({
       cookies: [
-        { name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true },
+        { name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true, httpOnly: true, sameSite: 'Strict' },
         { name: 'other', value: 'skip', domain: 'other.example', path: '/', expires: -1, secure: true },
         { name: 'expired', value: 'skip', domain: 'example.com', path: '/', expires: 1, secure: true },
       ],
@@ -89,7 +89,7 @@ describe('Playwright storage-state cookie parsing', () => {
     }, 'https://example.com');
 
     assert.deepEqual(state, {
-      cookies: [{ name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true }],
+      cookies: [{ name: 'target', value: 'ok', domain: '.example.com', path: '/', expires: -1, secure: true, httpOnly: true, sameSite: 'Strict' }],
       origins: [{ origin: 'https://example.com', localStorage: [{ name: 'access_token', value: 'private-token' }] }],
     });
     assert.doesNotMatch(JSON.stringify(state), /must-not-cross-origin/);
