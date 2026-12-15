@@ -240,7 +240,7 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
   });
 }
 
-function validateOptions(options: CrawlOptions): Required<CrawlOptions> {
+function validateOptions(options: CrawlOptions): Required<Omit<CrawlOptions, 'signal'>> & { signal: AbortSignal | undefined } {
   const normalized = {
     maxPages: options.maxPages ?? 25,
     maxDepth: options.maxDepth ?? 2,
