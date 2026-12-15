@@ -25,6 +25,20 @@ const report: BlackboxReport = {
 };
 
 describe('Blackbox assessment CLI input safety', () => {
+  it('rejects total crawl duration values above the hard maximum', () => {
+    const result = spawnSync(process.execPath, [
+      cliPath,
+      '--url', 'https://example.com/',
+      '--scope', './missing-scope.json',
+      '--confirm-authorized',
+      '--max-duration-ms', '900001',
+    ], { encoding: 'utf8' });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Invalid value for --max-duration-ms/);
+    assert.doesNotMatch(result.stderr, /missing-scope/);
+  });
+
   it('validates target scope before opening credential files', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'blackbox-scope-first-'));
     const scopePath = path.join(directory, 'scope.json');
