@@ -232,7 +232,7 @@ export function createBlackboxReport(
     ...(localStorageInventory !== undefined && {
       localStorageInventory: {
         origin: redactUrl(localStorageInventory.origin),
-        keyCount: localStorageInventory.keys.length,
+        keyCount: localStorageInventory.keys.map(sanitizeParameterName).filter(key => key.length > 0).length,
         keys: localStorageInventory.keys.map(sanitizeParameterName).filter(key => key.length > 0),
       },
     }),
