@@ -328,8 +328,12 @@ function extractOpenApiReferences(
           parameter.name.length <= 128,
         )
         .map(parameter => parameter.name as string);
-      const uniqueParameters = [...new Set(parameters)].slice(0, 50);
       const key = `${decision.normalizedUrl}:${method.toUpperCase()}`;
+      const previous = references.get(key);
+      const uniqueParameters = [...new Set([
+        ...(previous?.parameters ?? []),
+        ...parameters,
+      ])].slice(0, 50);
       references.set(key, {
         url: decision.normalizedUrl,
         kind: 'api-reference',
