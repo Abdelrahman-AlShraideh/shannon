@@ -483,6 +483,7 @@ export async function crawlTarget(
   }
 
   let scriptsFetched = 0;
+  let sourceMapsFetched = 0;
 
   while (queue.length > 0 && pages.length < limits.maxPages) {
     const item = queue.shift();
@@ -576,6 +577,7 @@ export async function crawlTarget(
       })
       .filter((reference): reference is DiscoveredReference => reference !== undefined);
 
+    const scriptFindings: HeaderFinding[] = [];
     if (limits.discoverScripts && scriptsFetched < 10) {
       const pageOrigin = new URL(response.url).origin;
       const scriptReferences = references.filter(reference => reference.kind === 'script');
@@ -599,13 +601,57 @@ export async function crawlTarget(
           if (finalUrl.origin !== pageOrigin || !/(?:javascript|ecmascript)/iu.test(scriptContentType) && !/\.m?js(?:$|[?#])/iu.test(finalUrl.pathname)) {
             continue;
           }
-          const staticReferences = extractJavaScriptReferences(scriptResponse.body.toString('utf8'), scriptResponse.url);
+          const scriptText = scriptResponse.body.toString('utf8');
+          const staticReferences = extractJavaScriptReferences(scriptText, scriptResponse.url);
           for (const staticReference of staticReferences) {
             const decision = validateTargetUrl(staticReference.url, scope);
             if (!decision.allowed) continue;
             if (isRobotsDisallowed(new URL(decision.normalizedUrl).pathname, robotsDisallowedPaths)) continue;
             if (isPotentiallyStateChangingUrl(decision.normalizedUrl)) continue;
             references.push({ ...staticReference, url: decision.normalizedUrl });
+          }
+
+          const sourceMapReference = /(?:\/\/[#@]\s*sourceMappingURL\s*=\s*([^\s*]+)|\/\*[#@]\s*sourceMappingURL\s*=\s*([^\s*]+)\s*\*\/)/u.exec(scriptText);
+          const rawSourceMapUrl = sourceMapReference?.[1] ?? sourceMapReference?.[2];
+          if (rawSourceMapUrl && !rawSourceMapUrl.startsWith('data:') && sourceMapsFetched < 10) {
+            sourceMapsFetched++;
+            try {
+              const sourceMapUrl = new URL(rawSourceMapUrl, scriptResponse.url);
+              const sourceMapDecision = validateTargetUrl(sourceMapUrl.toString(), scope);
+              if (sourceMapUrl.origin !== pageOrigin || !sourceMapDecision.allowed ||
+                  isRobotsDisallowed(sourceMapUrl.pathname, robotsDisallowedPaths) ||
+                  isPotentiallyStateChangingUrl(sourceMapUrl)) continue;
+              const sourceMapResponse = await requestWithinBudget(sourceMapDecision.normalizedUrl, scope, {
+                method: 'GET',
+                timeoutMs: limits.timeoutMs,
+                maxResponseBytes: Math.min(limits.maxResponseBytes, 256_000),
+                maxRedirects: 0,
+                followRedirects: false,
+                headers: headersForUrl(sourceMapDecision.normalizedUrl),
+                cookies: cookiesForUrl(sourceMapDecision.normalizedUrl),
+              });
+              if (sourceMapResponse.statusCode < 200 || sourceMapResponse.statusCode >= 300 ||
+                  new URL(sourceMapResponse.url).origin !== pageOrigin) continue;
+              const sourceMapText = sourceMapResponse.body.toString('utf8');
+              const possibleSecretFindings = analyzePossibleSecretExposure(
+                sourceMapText,
+                getHeaderValue(sourceMapResponse.headers, 'content-type') || 'application/json',
+              );
+              scriptFindings.push(...possibleSecretFindings);
+              let sourceMap: unknown;
+              try { sourceMap = JSON.parse(sourceMapText) as unknown; } catch { continue; }
+              if (!isJsonRecord(sourceMap) || sourceMap.version !== 3 ||
+                  !Array.isArray(sourceMap.sources) || typeof sourceMap.mappings !== 'string') continue;
+              scriptFindings.push({
+                id: 'public-source-map',
+                title: 'Public JavaScript source map is accessible',
+                severity: 'low',
+                evidence: `An in-scope JavaScript source map was publicly retrievable and contained ${Math.min(sourceMap.sources.length, 100_000)} source entries. Source contents and file names are not retained.`,
+                recommendation: 'Review whether original source files or sensitive implementation details should be publicly distributed; remove private source content from production maps.',
+              });
+            } catch {
+              // An unavailable or unsafe source map is not a finding.
+            }
           }
         } catch (error) {
           failures.push({
@@ -640,6 +686,7 @@ export async function crawlTarget(
         ...analyzeTransportSecurity(item.url, response.url, references),
         ...exposureFindings,
         ...methodFindings,
+        ...scriptFindings,
       ],
     });
 
