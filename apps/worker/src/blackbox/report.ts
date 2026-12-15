@@ -24,7 +24,7 @@ export interface BlackboxReport {
   };
   readonly findings: readonly BlackboxReportFinding[];
   readonly pages: CrawlResult['pages'];
-  readonly failures: CrawlResult['failures'];
+  readonly failures: readonly { readonly url: string; readonly code: string }[];
   readonly parameterInventory: readonly ParameterInventoryEntry[];
   readonly sitemapUrls: readonly string[];
   readonly robotsDisallowedPaths: readonly string[];
@@ -175,8 +175,8 @@ export function createBlackboxReport(
     };
   });
   const failures = crawl.failures.map(failure => ({
-    ...failure,
     url: redactUrl(failure.url),
+    code: failure.code,
   }));
   const sanitizedAiTriage = aiTriage === undefined
     ? undefined
