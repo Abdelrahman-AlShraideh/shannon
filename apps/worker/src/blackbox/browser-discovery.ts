@@ -113,6 +113,7 @@ export async function discoverWithPlaywright(
       const depthLimit = ${maxDepth};
       const requestTimeoutMs = ${timeoutMs};
       const totalBudgetMs = ${maxDurationMs};
+      const isPotentiallyStateChangingUrl = ${isPotentiallyStateChangingUrl.toString()};
       const context = page.context();
       await context.route('**/*', async route => {
         let requestUrl;
@@ -221,34 +222,7 @@ export async function discoverWithPlaywright(
         failures,
         discoveredUrls: [...discoveredUrls],
       };
-      function isPotentiallyStateChangingUrl(rawUrl) {
-        let url;
-        try { url = rawUrl instanceof URL ? rawUrl : new URL(rawUrl); } catch { return true; }
-        const riskySegment = /(?:^|[\\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\\/;._-]|$)/iu;
-        let pathname = url.pathname;
-        for (let depth = 0; depth < 4; depth++) {
-          const normalized = pathname.replace(/\\\\/gu, '/').replace(/\/{2,}/gu, '/');
-          if (riskySegment.test(normalized)) return true;
-          let decoded;
-          try { decoded = decodeURIComponent(pathname); } catch { return true; }
-          if (decoded === pathname) break;
-          pathname = decoded;
-          if (depth === 3) return true;
-        }
-        for (const [key, rawValue] of url.searchParams) {
-          if (!/^(?:action|operation|intent)$/iu.test(key)) continue;
-          let value = rawValue;
-          for (let depth = 0; depth < 3; depth++) {
-            if (/(?:logout|logoff|signout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
-            let decoded;
-            try { decoded = decodeURIComponent(value); } catch { return true; }
-            if (decoded === value) break;
-            value = decoded;
-            if (depth === 2) return true;
-          }
-        }
-        return false;
-      }
+
     }`;
 
     const stdout = await run(['--raw', 'run-code', script]);
