@@ -648,6 +648,7 @@ function buildPipelineInput(
     ...(args.authOnly && { authOnly: true }),
     ...(args.validateModel && { validateModel: true }),
     ...(args.blackboxAssessment && { blackboxAssessment: true }),
+    ...(args.blackboxAssessment && { blackboxAuthorized: args.confirmAuthorized }),
   };
 }
 
