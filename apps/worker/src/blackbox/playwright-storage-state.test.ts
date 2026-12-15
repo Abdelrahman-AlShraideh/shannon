@@ -18,6 +18,14 @@ describe('Playwright storage-state cookie parsing', () => {
         secure: true,
         httpOnly: true,
         sameSite: 'Lax',
+      }, {
+        name: 'partitioned-session',
+        value: 'partitioned-value',
+        domain: '.example.com',
+        path: '/',
+        expires: -1,
+        secure: true,
+        partitionKey: 'https://example.com',
       }],
       origins: [{ origin: 'https://example.com', localStorage: [{ name: 'token', value: 'ignored' }] }],
     });
