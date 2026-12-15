@@ -190,7 +190,7 @@ pnpm blackbox --url https://staging.example.com \
   --out ./blackbox-results
 ```
 
-**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward local authenticated-crawl headers, Playwright cookies, or their values to ARTEX. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
+**Important ARTEX scope caveat:** ARTEX's domain egress allowlist uses suffix matching and does not restrict ports. Approving a subdomain can therefore permit its descendants and any port. The additional confirmation flag is mandatory and acknowledges that broader network boundary. The ARTEX task is created with Turbo disabled and target-gate approval enabled; the adapter then adds an operator-approved scope row. It does not forward local authenticated-crawl headers, Playwright cookies, or their values to ARTEX. The task prompt contains only aggregate discovery counts plus validated rule IDs and severities; untrusted finding titles, evidence text, endpoint paths, and query strings are omitted. Current ARTEX handoff requires a hostname; IP-literal targets are rejected by the local DNS safety policy. If ARTEX submission fails, the local JSON/Markdown/SARIF reports remain available.
 
 ## Persistent finding lifecycle
 
