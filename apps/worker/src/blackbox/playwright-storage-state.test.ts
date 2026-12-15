@@ -4,9 +4,48 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loadPlaywrightCookies, parsePlaywrightStorageState } from './playwright-storage-state.js';
+import { loadPlaywrightCookies, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
 
 describe('Playwright storage-state cookie parsing', () => {
+  it('inventories only same-origin localStorage key names and never returns values', () => {
+    const inventory = parsePlaywrightLocalStorageInventory({
+      cookies: [],
+      origins: [
+        {
+          origin: 'https://example.com',
+          localStorage: [
+            { name: 'theme', value: 'dark-private-value' },
+            { name: 'locale', value: 'en' },
+            { name: 'access_token', value: 'must-never-appear' },
+            { name: 'sessionId', value: 'must-never-appear-either' },
+          ],
+        },
+        {
+          origin: 'https://other.example',
+          localStorage: [{ name: 'other-origin-key', value: 'cross-origin-value' }],
+        },
+      ],
+    }, 'https://example.com/path');
+
+    assert.deepEqual(inventory, {
+      origin: 'https://example.com',
+      keyCount: 2,
+      keys: ['locale', 'theme'],
+    });
+    assert.doesNotMatch(JSON.stringify(inventory), /dark-private-value|must-never-appear|cross-origin-value/);
+  });
+
+  it('rejects malformed or excessive localStorage origin inventories', () => {
+    assert.throws(
+      () => parsePlaywrightLocalStorageInventory({ origins: new Array(101).fill({}) }, 'https://example.com'),
+      /at most 100/,
+    );
+    assert.throws(
+      () => parsePlaywrightLocalStorageInventory({ origins: [{ origin: 'https://example.com', localStorage: new Array(1001).fill({}) }] }, 'https://example.com'),
+      /exceeds 1000/,
+    );
+  });
+
   it('keeps cookie metadata and ignores localStorage origins', () => {
     const cookies = parsePlaywrightStorageState({
       cookies: [{
