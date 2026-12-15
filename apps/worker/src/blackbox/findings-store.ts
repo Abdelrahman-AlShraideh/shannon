@@ -142,7 +142,7 @@ function sanitizeStoredText(value: string): string {
         return '[REDACTED_URL]';
       }
     })
-    .replace(/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|csrf|xsrf)(\s*[:=]\s*)[^\s,;]+/giu, '$1$2[REDACTED]')
+    .replace(/(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential|csrf|xsrf)(\s*[:=]\s*)(?:[a-z][a-z0-9_-]*\s+)?[^\s,;]+/giu, '$1$2[REDACTED]')
     .replace(/[\u0000-\u001f\u007f]/gu, ' ');
   return sanitized.slice(0, 4000);
 }
