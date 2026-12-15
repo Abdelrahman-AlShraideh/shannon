@@ -1220,7 +1220,7 @@ export async function runBlackboxAssessmentActivity(
     await fs.writeFile(browserStateFile, JSON.stringify(browserStorageState), { flag: 'wx', mode: 0o600 });
     if (process.platform !== 'win32') await fs.chmod(browserStateFile, 0o600);
     if (hasStorageState && cookies.length === 0) {
-      logger.warn('Playwright storage state contains no cookies; localStorage is not replayed by the HTTP Blackbox crawler.');
+      logger.warn('Playwright storage state contains no cookies; browser discovery may still use same-origin localStorage.');
     }
     if (cookies.length > 0 && target.protocol !== 'https:') {
       throw ApplicationFailure.nonRetryable(
