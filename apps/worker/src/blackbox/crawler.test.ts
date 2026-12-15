@@ -245,6 +245,15 @@ describe('Scope-aware crawler', () => {
           redirects: 0,
         };
       }
+      if (url.endsWith('/swagger.json')) {
+        return {
+          url: 'https://outside.example/swagger.json',
+          statusCode: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ paths: { '/redirected-endpoint': { get: {} } } })),
+          redirects: 1,
+        };
+      }
       return { url, statusCode: 404, headers: {}, body: Buffer.alloc(0), redirects: 0 };
     };
 
@@ -265,6 +274,7 @@ describe('Scope-aware crawler', () => {
       reference.method === 'POST',
     ));
     assert.ok(!references.some(reference => reference.url.includes('outside.example')));
+    assert.ok(!references.some(reference => reference.url.includes('/redirected-endpoint')));
     assert.equal(requested.length, 6);
     assert.ok(requested.every(item => item.method === 'GET'));
     assert.ok(!requested.some(item => item.url.includes('/api/users')));
