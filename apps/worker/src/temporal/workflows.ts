@@ -488,6 +488,7 @@ export async function pentestPipeline(input: PipelineInput): Promise<PipelineSta
     analysisClasses: [...ALL_VULN_CLASSES],
     stateContext,
     customerOutputRoute: input.customerOutputPath === undefined ? 'workspace' : 'mounted',
+    ...(input.blackboxAuthorized !== undefined && { blackboxAuthorized: input.blackboxAuthorized }),
     ...(input.configPath !== undefined && { configPath: input.configPath }),
     ...(input.pipelineTestingMode !== undefined && { pipelineTestingMode: input.pipelineTestingMode }),
     ...(input.configYAML !== undefined && { configYAML: input.configYAML }),
