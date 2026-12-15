@@ -104,9 +104,11 @@ export {
 } from './artex-client.js';
 
 export {
+  createPlaywrightStorageStateForOrigin,
   loadPlaywrightCookies,
   parsePlaywrightLocalStorageForReplay,
   parsePlaywrightStorageState,
+  type PlaywrightStateCookie,
 } from './playwright-storage-state.js';
 
 export {
