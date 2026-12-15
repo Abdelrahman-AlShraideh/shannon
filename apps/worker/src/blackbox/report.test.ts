@@ -84,6 +84,7 @@ describe('Blackbox report generation', () => {
     ]);
     const markdown = renderMarkdownReport(report);
     assert.match(markdown, /Passive Parameter Inventory/);
+    assert.match(markdown, /user\\_id/);
     assert.doesNotMatch(markdown, /api_key/);
     assert.doesNotMatch(markdown, /hello/);
     assert.doesNotMatch(markdown, /private-data/);
