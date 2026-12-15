@@ -241,10 +241,34 @@ function isRobotsDisallowed(pathname: string, rules: ReadonlySet<string>): boole
 function isPotentiallyStateChangingUrl(rawUrl: string): boolean {
   try {
     const url = new URL(rawUrl);
-    const riskySegment = /(?:^|\/)(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:\/|$)/iu;
-    if (riskySegment.test(url.pathname)) return true;
-    for (const [key, value] of url.searchParams) {
-      if (/^(?:action|operation|intent)$/iu.test(key) && /(?:logout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+    const riskySegment = /(?:^|[\/;])(?:logout|logoff|signout|sign-out|delete|remove|revoke|unsubscribe|deactivate|destroy|checkout|purchase|transfer|payment|pay)(?:[\/;]|$)/iu;
+    let pathname = url.pathname;
+    for (let depth = 0; depth < 4; depth++) {
+      const normalized = pathname.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/');
+      if (riskySegment.test(normalized)) return true;
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(pathname);
+      } catch {
+        return true;
+      }
+      if (decoded === pathname) break;
+      pathname = decoded;
+    }
+
+    for (const [key, rawValue] of url.searchParams) {
+      if (!/^(?:action|operation|intent)$/iu.test(key)) continue;
+      let value = rawValue;
+      for (let depth = 0; depth < 3; depth++) {
+        if (/(?:logout|logoff|signout|delete|remove|revoke|unsubscribe|deactivate|destroy|purchase|transfer|payment|pay)/iu.test(value)) return true;
+        try {
+          const decoded = decodeURIComponent(value);
+          if (decoded === value) break;
+          value = decoded;
+        } catch {
+          return true;
+        }
+      }
     }
     return false;
   } catch {
