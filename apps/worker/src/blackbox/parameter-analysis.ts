@@ -19,6 +19,13 @@ export interface ParameterInventoryEntry {
 }
 
 const SENSITIVE_NAME = /(token|secret|password|passwd|api[_-]?key|authorization|auth|session|cookie|code|state|nonce|signature|credential)/iu;
+const SAFE_PARAMETER_NAME = /^[a-z0-9_.-]{1,64}$/iu;
+
+export function sanitizeParameterName(name: string): string {
+  return SENSITIVE_NAME.test(name) || !SAFE_PARAMETER_NAME.test(name)
+    ? '[REDACTED]'
+    : name;
+}
 
 const CATEGORY_PATTERNS: ReadonlyArray<readonly [ParameterCategory, RegExp]> = [
   ['identifier', /^(id|.*_id|.*Id|uid|uuid|account|user|tenant|org)$/iu],
@@ -50,7 +57,7 @@ export function analyzeParameterInventory(crawl: CrawlResult): ParameterInventor
       const referenceKey = `${reference.kind}:${reference.method ?? ''}:${reference.url}`;
       for (const rawName of reference.parameters ?? []) {
         const category = classifyParameterName(rawName);
-        const name = category === 'sensitive' ? '[REDACTED]' : rawName;
+        const name = sanitizeParameterName(rawName);
         const key = `${category}:${name.toLowerCase()}`;
         const current = entries.get(key) ?? {
           category,
