@@ -185,6 +185,32 @@ The loader rejects symlinks in every parent path component, symlink/non-regular 
 
 Without `--browser-discovery`, this is HTTP cookie replay and does not execute JavaScript or restore localStorage. The optional browser mode requires the `playwright-cli` executable available to the worker environment; if unavailable or if navigation fails, the assessment records a generic browser-discovery failure and continues with HTTP discovery.
 
+## Use Codex with your ChatGPT login
+
+The standalone CLI can use the locally installed Codex CLI account instead of an OpenAI API key. Install Codex CLI and sign in once in your terminal:
+
+```bash
+codex login
+codex --version
+```
+
+Then select the local Codex backend. The Codex CLI must be available on `PATH`; the scan does not need `OPENAI_API_KEY` or `OPENAI_MODEL`.
+
+```bash
+pnpm blackbox --url https://staging.example.com \
+  --scope ./my-scope.json \
+  --confirm-authorized \
+  --ai-agent \
+  --ai-provider codex-cli \
+  --out ./blackbox-results
+```
+
+Use `--ai-triage --ai-provider codex-cli` if you only want AI triage and do not want the agent to select active checks. Optionally set `CODEX_MODEL` to a model available to your signed-in Codex account. This backend is for local standalone CLI runs; it does not transfer your login to a remote Temporal worker.
+
+For each inference, Shannon invokes `codex exec` in a temporary empty directory with ephemeral sessions, a read-only sandbox, shell/web tools disabled, and Codex user configuration ignored. The CLI still uses its existing local sign-in. Shannon supplies only redacted assessment metadata and never forwards target cookies, authorization headers, response bodies, or API keys. Codex output is passed through the same strict JSON validation and safety checks as the API backend. A completed Codex response is still a planning/triage result, not proof of a vulnerability.
+
+See the official [Codex CLI guide](https://developers.openai.com/codex/cli) for installation and account sign-in details.
+
 ## Optional AI triage
 
 AI triage is opt-in and uses an OpenAI-compatible Chat Completions endpoint. Configure:
