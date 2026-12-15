@@ -5,6 +5,8 @@ export interface BlackboxScope {
   readonly allowedPorts: readonly number[];
   readonly excludedPorts?: readonly number[];
   readonly excludedPaths?: readonly string[];
+  /** Optional in-scope path prefixes; when present, all other paths are rejected. */
+  readonly allowedPaths?: readonly string[];
 }
 
 export type ScopeDecision =
@@ -25,7 +27,8 @@ export type ScopeDecision =
         | 'HOST_EXCLUDED'
         | 'PORT_NOT_ALLOWED'
         | 'PORT_EXCLUDED'
-        | 'PATH_EXCLUDED';
+        | 'PATH_EXCLUDED'
+        | 'PATH_NOT_ALLOWED';
     };
 
 const POLICY_KEYS = new Set([
@@ -34,6 +37,7 @@ const POLICY_KEYS = new Set([
   'allowedPorts',
   'excludedPorts',
   'excludedPaths',
+  'allowedPaths',
 ]);
 
 function normalizeHost(value: string): string | null {
@@ -88,6 +92,11 @@ function validatePolicy(scope: BlackboxScope): boolean {
       (!isStringArray(scope.excludedPaths) ||
         scope.excludedPaths.length > 1000 ||
         scope.excludedPaths.some(path => path.length > 4096))) return false;
+
+  if (scope.allowedPaths !== undefined &&
+      (!isStringArray(scope.allowedPaths) || scope.allowedPaths.length === 0 ||
+        scope.allowedPaths.length > 1000 ||
+        scope.allowedPaths.some(path => path.length > 4096))) return false;
 
   if (scope.allowedHosts.some((host) => normalizeHost(host) === null)) {
     return false;
@@ -178,6 +187,19 @@ function pathIsExcluded(
   });
 }
 
+function pathIsAllowed(pathname: string, allowedPaths: readonly string[] | undefined): boolean {
+  if (allowedPaths === undefined) return true;
+  const candidates = pathVariants(pathname);
+  if (candidates === null) return false;
+  return allowedPaths.some(prefix => {
+    const prefixCandidates = pathVariants(prefix);
+    if (prefixCandidates === null) return false;
+    return candidates.some(candidate =>
+      prefixCandidates.some(normalizedPrefix => pathMatchesPrefix(candidate, normalizedPrefix))
+    );
+  });
+}
+
 export function validateTargetUrl(
   rawUrl: string,
   scope: BlackboxScope
@@ -233,6 +255,10 @@ export function validateTargetUrl(
 
   if (!scope.allowedPorts.includes(port)) {
     return { allowed: false, code: 'PORT_NOT_ALLOWED' };
+  }
+
+  if (!pathIsAllowed(url.pathname, scope.allowedPaths)) {
+    return { allowed: false, code: 'PATH_NOT_ALLOWED' };
   }
 
   if (pathIsExcluded(url.pathname, scope.excludedPaths ?? [])) {
