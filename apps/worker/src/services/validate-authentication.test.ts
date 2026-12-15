@@ -48,10 +48,11 @@ describe('Playwright authentication state verification', () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'auth-state-parent-link-'));
     const realDirectory = path.join(directory, 'real');
     const linkedDirectory = path.join(directory, 'linked');
-    const realStatePath = path.join(realDirectory, 'auth-state.json');
-    const linkedStatePath = path.join(linkedDirectory, 'auth-state.json');
+    const realNestedDirectory = path.join(realDirectory, 'nested');
+    const realStatePath = path.join(realNestedDirectory, 'auth-state.json');
+    const linkedStatePath = path.join(linkedDirectory, 'nested', 'auth-state.json');
     try {
-      await mkdir(realDirectory);
+      await mkdir(realNestedDirectory, { recursive: true });
       await writeFile(realStatePath, validState, { mode: 0o644 });
       await symlink(realDirectory, linkedDirectory, 'dir');
 
