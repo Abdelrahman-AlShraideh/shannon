@@ -82,7 +82,7 @@ function sanitizeContentType(rawContentType: string): string {
     : '[REDACTED]';
 }
 
-function redactUrl(rawUrl: string): string {
+export function redactUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
     url.username = '';
