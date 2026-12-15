@@ -145,7 +145,25 @@ The standalone CLI accepts an optional private JSON suite for bounded sequences 
 }
 ```
 
-Run it with `--transactions-file ./transactions.json`. The file must be private (`chmod 600` on POSIX). A suite allows at most 20 scenarios and 100 steps. It supports only GET, HEAD, and OPTIONS; each step still passes the configured host/port/path scope, DNS pinning, redirect, timeout, and state-changing URL checks. Optional authentication contexts are bound to one exact HTTPS origin. Response bodies and credential values are never written to results; only redacted URLs, methods, status codes, and generic error codes are retained in `transactions.json`. A status mismatch is labeled `needs-review`, never a confirmed vulnerability. These scenarios do not submit forms, mutate parameters, or prove exploit impact.
+Run it with `--transactions-file ./transactions.json`. A suite may also include an optional `authorizationChecks` array to compare one record explicitly owned by a designated test account under two designated test identities. Each check is read-only GET/HEAD and is limited to URLs, contexts, and status expectations supplied in the private file. Example:
+
+```json
+{
+  "contexts": {
+    "owner": { "origin": "https://staging.example.com", "headers": { "Authorization": "Bearer OWNER_TEST_TOKEN" } },
+    "second-user": { "origin": "https://staging.example.com", "headers": { "Authorization": "Bearer SECOND_TEST_TOKEN" } }
+  },
+  "scenarios": [],
+  "authorizationChecks": [{
+    "id": "owner-record-boundary",
+    "url": "https://staging.example.com/api/records/RECORD_CREATED_BY_OWNER",
+    "ownerContext": "owner",
+    "otherContext": "second-user"
+  }]
+}
+```
+
+Use only records created for the test and accounts explicitly designated by the program. By default, the owner is expected to receive 2xx and the second identity 401/403/404; change status expectations only when the application's documented behavior requires it. If the second identity receives an unexpected status, or the owner request fails, the result is `needs-review`, not a confirmed IDOR. Response bodies are never retained. The file must be private (`chmod 600` on POSIX). A suite allows at most 20 scenarios and 100 steps. It supports only GET, HEAD, and OPTIONS; each step still passes the configured host/port/path scope, DNS pinning, redirect, timeout, and state-changing URL checks. Optional authentication contexts are bound to one exact HTTPS origin. Response bodies and credential values are never written to results; only redacted URLs, methods, status codes, generic error codes, and differential identity status comparisons are retained in `transactions.json` and the main JSON/Markdown report. A mismatch is labeled `needs-review`, never a confirmed vulnerability. These scenarios do not submit forms, mutate parameters, or prove exploit impact.
 
 Outputs are written under the workspace deliverables directory at `blackbox/report.json`, `blackbox/report.md`, and `blackbox/report.sarif`, with private directory/file permissions on POSIX systems; symlinked ancestors are rejected. The option is opt-in and requires `--confirm-authorized` to attest that the exact target is covered by written permission; normal Shannon runs are unchanged. It cannot be combined with `--validate-auth` or `--validate-model`.
 
