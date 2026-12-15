@@ -1252,6 +1252,7 @@ export async function runBlackboxAssessmentActivity(
       maxDurationMs: 300_000,
       maxRequests: 1000,
       signal: cancellationSignal,
+      scope,
     });
     const result = await runBlackboxAssessment(input.webUrl, scope, {
       maxPages: 25,
