@@ -74,11 +74,19 @@ describe('Codex CLI account-backed AI provider', () => {
 
   it('rejects oversized inputs and invalid model names before launching Codex', async () => {
     let calls = 0;
-    const fetcher = createCodexCliFetch({ model: 'invalid model name' }, async () => {
+    assert.throws(() => createCodexCliFetch({ model: 'invalid model name' }, async () => {
+      calls++;
+      return '{"checks":[]}';
+    }), /provider options are invalid/u);
+    const fetcher = createCodexCliFetch({}, async () => {
       calls++;
       return '{"checks":[]}';
     });
-    await assert.rejects(fetcher('https://example.com', { method: 'POST', body: '{}' }), /provider options are invalid/u);
+    const response = await fetcher('https://example.com', {
+      method: 'POST',
+      body: 'x'.repeat(1_000_001),
+    });
+    assert.equal(response.status, 400);
     assert.equal(calls, 0);
   });
 });
