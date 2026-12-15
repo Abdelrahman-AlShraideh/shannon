@@ -276,6 +276,9 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     throw new Error('--artex-confirm-domain-egress is only valid together with --artex-submit.');
   }
 
+  const maxDurationMs = parsePositiveInteger(values.get('--max-duration-ms'), 120_000, '--max-duration-ms');
+  if (maxDurationMs > 900_000) throw new Error('Invalid value for --max-duration-ms: maximum is 900000');
+
   return {
     url,
     scopePath: path.resolve(scopePath),
@@ -283,7 +286,7 @@ function parseOptions(argv: readonly string[]): CliOptions | null {
     maxPages: parsePositiveInteger(values.get('--max-pages'), 25, '--max-pages'),
     maxDepth: parseNonNegativeInteger(values.get('--max-depth'), 2, '--max-depth'),
     timeoutMs: parsePositiveInteger(values.get('--timeout-ms'), 10_000, '--timeout-ms'),
-    maxDurationMs: parsePositiveInteger(values.get('--max-duration-ms'), 120_000, '--max-duration-ms'),
+    maxDurationMs,
     maxResponseBytes: parsePositiveInteger(
       values.get('--max-response-bytes'),
       1_000_000,
