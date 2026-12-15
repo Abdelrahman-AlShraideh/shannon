@@ -345,7 +345,7 @@ describe('Safe HTTP Client', () => {
     );
   });
 
-  it('blocks state-changing starting URLs when auth headers are configured', async () => {
+  it('blocks state-changing starting URLs with and without authentication', async () => {
     let called = false;
     const client = createSafeHttpClient(async () => {
       called = true;
@@ -366,6 +366,23 @@ describe('Safe HTTP Client', () => {
       );
     }
     assert.equal(called, false);
+  });
+
+  it('blocks unauthenticated requests and redirects to state-changing URLs', async () => {
+    let calls = 0;
+    const client = createSafeHttpClient(async target => {
+      calls++;
+      return {
+        ...response(302, '', { location: '/logout' }),
+        url: target.url.toString(),
+      };
+    }, resolver);
+
+    await assert.rejects(
+      client('https://example.com/', scope),
+      { code: 'STATE_CHANGING_URL_BLOCKED' },
+    );
+    assert.equal(calls, 1);
   });
 
   it('blocks redirects to state-changing URLs during authenticated requests', async () => {
