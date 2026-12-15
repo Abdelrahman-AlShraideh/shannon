@@ -134,13 +134,22 @@ export async function validateAuthentication(
   // would let a failed attempt look like a success. The file itself is deleted again when the
   // workflow ends, so an authenticated session never survives between scans.
   const stateFile = authStateFile(auditSession.sessionMetadata);
+  const failAuthStatePreflight = (message: string): Result<AgentMetrics | null, PentestError> => err(
+    new PentestError(
+      message,
+      'validation',
+      true,
+      { stateFile },
+      ErrorCode.AGENT_EXECUTION_FAILED,
+    ),
+  );
   try {
     const stateDirectory = await lstat(path.dirname(stateFile));
     if (stateDirectory.isSymbolicLink() || !stateDirectory.isDirectory()) {
-      return fail('Preflight session-state directory must be a real directory.');
+      return failAuthStatePreflight('Preflight session-state directory must be a real directory.');
     }
   } catch {
-    return fail('Preflight session-state directory must exist before browser authentication.');
+    return failAuthStatePreflight('Preflight session-state directory must exist before browser authentication.');
   }
   await rm(stateFile, { force: true });
 
