@@ -12,7 +12,9 @@ export function analyzeAllowedMethods(headers: IncomingHttpHeaders): {
   const rawAllow = headers.allow;
   const value = Array.isArray(rawAllow) ? rawAllow.join(',') : rawAllow ?? '';
   const methods = [...new Set(
-    value.split(',').map(method => method.trim().toUpperCase()).filter(Boolean),
+    value.split(',')
+      .map(method => method.trim().toUpperCase())
+      .filter(method => /^[A-Z][A-Z0-9-]{0,31}$/u.test(method)),
   )].sort();
 
   const potentiallySensitive = methods.filter(method =>
