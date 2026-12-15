@@ -218,6 +218,23 @@ describe('Scope-aware crawler', () => {
     assert.ok(result.pages[0]?.references.some(reference => reference.url === 'https://example.com/graphql' && reference.method === 'POST'));
     assert.ok(!result.pages[0]?.references.some(reference => reference.url.includes('/api/leak')));
   });
+  it('enforces one total time budget across sequential page requests', async () => {
+    let calls = 0;
+    const request: SafeRequest = async url => {
+      calls++;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      return htmlResponse(url, '<html><body><a href="/next">Next</a></body></html>');
+    };
+
+    const result = await crawlTarget('https://example.com/', scope, {
+      maxPages: 2,
+      maxDurationMs: 5,
+    }, request);
+
+    assert.equal(calls, 1);
+    assert.ok(result.failures.some(failure => failure.message === 'Crawl exceeded its total duration limit.'));
+  });
+
   it('inventories same-origin OpenAPI paths without requesting discovered operations', async () => {
     const requested: Array<{ url: string; method: string; maxResponseBytes: number }> = [];
     const spec = {
