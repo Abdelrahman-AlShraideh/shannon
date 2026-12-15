@@ -19,6 +19,7 @@ export interface BlackboxAssessmentOptions extends CrawlOptions {
   readonly generatedAt?: string;
   readonly aiTriageProvider?: AiTriageProvider;
   readonly localStorageInventory?: { readonly origin: string; readonly keyCount: number; readonly keys: readonly string[] };
+  readonly browserCrawl?: CrawlResult;
 }
 
 export interface BlackboxAssessmentResult {
@@ -58,7 +59,10 @@ export async function runBlackboxAssessment(
     ...(options.cookies !== undefined && { cookies: options.cookies }),
   };
 
-  const crawl = await crawlTarget(startUrl, scope, crawlOptions, request);
+  const httpCrawl = await crawlTarget(startUrl, scope, crawlOptions, request);
+  const crawl = options.browserCrawl === undefined
+    ? httpCrawl
+    : mergeCrawlResults(httpCrawl, options.browserCrawl);
   let aiTriage: AiTriageResult | undefined;
   let aiTriageError: string | undefined;
 
@@ -85,5 +89,42 @@ export async function runBlackboxAssessment(
     sarif: renderSarifReport(report),
     ...(aiTriage !== undefined && { aiTriage }),
     ...(aiTriageError !== undefined && { aiTriageError }),
+  };
+}
+
+function mergeCrawlResults(httpCrawl: CrawlResult, browserCrawl: CrawlResult): CrawlResult {
+  const pages = new Map(httpCrawl.pages.map(page => [page.url, page]));
+  for (const browserPage of browserCrawl.pages) {
+    const current = pages.get(browserPage.url);
+    if (!current) {
+      pages.set(browserPage.url, browserPage);
+      continue;
+    }
+    const references = new Map(
+      [...current.references, ...browserPage.references].map(reference => [
+        `${reference.kind}\u0000${reference.method ?? ''}\u0000${reference.url}`,
+        reference,
+      ]),
+    );
+    pages.set(browserPage.url, {
+      ...current,
+      links: [...new Set([...current.links, ...browserPage.links])],
+      references: [...references.values()],
+    });
+  }
+
+  const failures = new Map(
+    [...httpCrawl.failures, ...browserCrawl.failures].map(failure => [
+      `${failure.url}\u0000${failure.code}`,
+      failure,
+    ]),
+  );
+  return {
+    startUrl: httpCrawl.startUrl,
+    pages: [...pages.values()],
+    failures: [...failures.values()],
+    discoveredUrls: [...new Set([...httpCrawl.discoveredUrls, ...browserCrawl.discoveredUrls])],
+    sitemapUrls: httpCrawl.sitemapUrls,
+    robotsDisallowedPaths: httpCrawl.robotsDisallowedPaths,
   };
 }
