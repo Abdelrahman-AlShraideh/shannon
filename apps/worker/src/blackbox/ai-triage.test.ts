@@ -82,7 +82,7 @@ describe('OpenAI-compatible AI triage', () => {
         severity: 'low',
         confidence: 'low',
         rationale: 'token=private-rationale-token. See https://example.com/reset/private-path?api_key=private-url-secret#access_token=private-fragment.',
-        evidenceUrls: ['https://example.com/?%5BREDACTED%5D=%5BREDACTED%5D'],
+        evidenceUrls: ['https://example.com/'],
         safeVerification: 'Use a test account with Bearer private-verification-token.',
       }],
     })));
