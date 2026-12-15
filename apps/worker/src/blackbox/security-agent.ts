@@ -73,7 +73,7 @@ function createTargets(crawl: CrawlResult, scope: BlackboxScope): Map<string, { 
   ];
   const unique = [...new Set(rawUrls)];
   if (unique.length > MAX_TARGETS) unique.length = MAX_TARGETS;
-  const targets = new Map<string, { url: string; hasSafeQueryParameters: boolean }>();
+  const targets = new Map<string, { url: string; hasSafeQueryParameters: boolean; redirectParameterNames: readonly string[] }>();
   let index = 0;
   for (const rawUrl of unique) {
     let url: URL;
