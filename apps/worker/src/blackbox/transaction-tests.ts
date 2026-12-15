@@ -1,6 +1,6 @@
 import { redactUrl } from './report.js';
 import { safeHttpRequest, SafeHttpError, isPotentiallyStateChangingUrl, type SafeHttpCookie, type SafeHttpMethod } from './safe-http-client.js';
-import type { BlackboxScope } from './scope.js';
+import { validateTargetUrl, type BlackboxScope } from './scope.js';
 import type { SafeRequest } from './crawler.js';
 
 export interface SafeTransactionAuthContext {
