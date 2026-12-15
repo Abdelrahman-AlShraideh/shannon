@@ -8,6 +8,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export interface PlaywrightStateCookie extends SafeHttpCookie {
+  readonly httpOnly?: boolean;
+  readonly sameSite?: 'Strict' | 'Lax' | 'None';
+}
+
 export interface PlaywrightLocalStorageEntry {
   readonly name: string;
   readonly value: string;
@@ -144,18 +149,36 @@ export function createPlaywrightStorageStateForOrigin(
   value: unknown,
   allowedOrigin: string,
 ): {
-  readonly cookies: SafeHttpCookie[];
+  readonly cookies: PlaywrightStateCookie[];
   readonly origins: readonly { readonly origin: string; readonly localStorage: readonly PlaywrightLocalStorageEntry[] }[];
 } {
   const selectedLocalStorage = parsePlaywrightLocalStorageForReplay(value, allowedOrigin);
   const target = new URL(selectedLocalStorage.origin);
-  const cookies = parsePlaywrightStorageState(value).filter(cookie => {
+  const parsedCookies = parsePlaywrightStorageState(value);
+  const rawCookies = isRecord(value) && Array.isArray(value.cookies) ? value.cookies : [];
+  const cookies: PlaywrightStateCookie[] = parsedCookies.flatMap(cookie => {
     const domain = cookie.domain.replace(/^\\./u, '').toLowerCase();
     const host = target.hostname.toLowerCase();
     const domainMatches = host === domain || host.endsWith(`.${domain}`);
     const secureMatches = !cookie.secure || target.protocol === 'https:';
     const unexpired = cookie.expires <= 0 || cookie.expires > Date.now() / 1000;
-    return domainMatches && secureMatches && unexpired;
+    if (!domainMatches || !secureMatches || !unexpired) return [];
+    const original = rawCookies.find(raw =>
+      isRecord(raw) &&
+      raw.name === cookie.name &&
+      raw.value === cookie.value &&
+      raw.domain === cookie.domain &&
+      raw.path === cookie.path,
+    );
+    if (!isRecord(original)) return [cookie];
+    const sameSite = original.sameSite === 'Strict' || original.sameSite === 'Lax' || original.sameSite === 'None'
+      ? original.sameSite
+      : undefined;
+    return [{
+      ...cookie,
+      ...(typeof original.httpOnly === 'boolean' && { httpOnly: original.httpOnly }),
+      ...(sameSite !== undefined && { sameSite }),
+    }];
   });
   return {
     cookies,
