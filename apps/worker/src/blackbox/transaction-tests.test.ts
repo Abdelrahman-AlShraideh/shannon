@@ -10,7 +10,7 @@ const scope: BlackboxScope = { allowedHosts: ['example.com'], allowedPorts: [443
 describe('Safe transaction test engine', () => {
   it('runs bounded read-only steps and records only redacted response metadata', async () => {
     const calls: Array<{ url: string; method: string; headers?: Readonly<Record<string, string>> }> = [];
-    const request: SafeRequest = async (url, _scope, options) => {
+    const request: SafeRequest = async (url, _scope, options = {}) => {
       calls.push({ url, method: options.method ?? 'GET', ...(options.headers && { headers: options.headers }) });
       return {
         url,
