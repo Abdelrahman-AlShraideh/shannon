@@ -404,6 +404,7 @@ describe('Safe HTTP Client', () => {
   });
 
   it('blocks redirects to state-changing URLs during authenticated requests', async () => {
+    const unfilteredScope = { ...scope, excludedPaths: [] };
     let calls = 0;
     const client = createSafeHttpClient(async target => {
       calls++;
@@ -414,7 +415,7 @@ describe('Safe HTTP Client', () => {
     }, resolver);
 
     await assert.rejects(
-      client('https://example.com/', scope, {
+      client('https://example.com/', unfilteredScope, {
         headers: { cookie: 'session=test' },
       }),
       { code: 'STATE_CHANGING_URL_BLOCKED' },
