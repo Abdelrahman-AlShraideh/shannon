@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loadPlaywrightCookies, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
+import { loadPlaywrightCookies, parsePlaywrightLocalStorageForReplay, parsePlaywrightLocalStorageInventory, parsePlaywrightStorageState } from './playwright-storage-state.js';
 
 describe('Playwright storage-state cookie parsing', () => {
   it('inventories only same-origin localStorage key names and never returns values', () => {
@@ -33,6 +33,46 @@ describe('Playwright storage-state cookie parsing', () => {
       keys: ['locale', 'theme'],
     });
     assert.doesNotMatch(JSON.stringify(inventory), /dark-private-value|must-never-appear|cross-origin-value/);
+  });
+
+  it('selects bounded same-origin localStorage entries for private browser replay', () => {
+    const selected = parsePlaywrightLocalStorageForReplay({
+      origins: [
+        {
+          origin: 'https://example.com',
+          localStorage: [
+            { name: 'access_token', value: 'private-auth-value' },
+            { name: 'theme', value: 'dark' },
+          ],
+        },
+        {
+          origin: 'https://other.example',
+          localStorage: [{ name: 'other-origin-token', value: 'must-not-cross-origin' }],
+        },
+      ],
+    }, 'https://example.com/path');
+
+    assert.deepEqual(selected, {
+      origin: 'https://example.com',
+      entries: [
+        { name: 'access_token', value: 'private-auth-value' },
+        { name: 'theme', value: 'dark' },
+      ],
+    });
+    assert.doesNotMatch(JSON.stringify(selected), /must-not-cross-origin/);
+  });
+
+  it('rejects oversized localStorage replay state and credentialed target origins', () => {
+    assert.throws(
+      () => parsePlaywrightLocalStorageForReplay({
+        origins: [{ origin: 'https://example.com', localStorage: [{ name: 'large', value: 'x'.repeat(513_000) }] }],
+      }, 'https://example.com'),
+      /512 KB/,
+    );
+    assert.throws(
+      () => parsePlaywrightLocalStorageForReplay({ origins: [] }, 'https://user:pass@example.com'),
+      /valid HTTP\(S\)/,
+    );
   });
 
   it('rejects malformed or excessive localStorage origin inventories', () => {
